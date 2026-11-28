@@ -478,7 +478,7 @@ export default {
     return await db(env, async c => {
       const viewer = await getSessionUser(c,request);
       if (!viewer) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
-      const result = await c.query(`SELECT u."id",pr."displayName",pr."avatarUrl",(SELECT ma."id" FROM "MediaAsset" ma WHERE ma."ownerId"=u."id" AND ma."objectKey"=pr."avatarUrl" LIMIT 1) AS "avatarMediaId",pr."bio",(SELECT COUNT(*)::int FROM "Post" p WHERE p."authorId"=u."id") AS "postsCount",(SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId"=u."id") AS "followers",(SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId"=u."id") AS "followingCount",COALESCE(pp."verificationStatus"='VERIFIED',FALSE) AS "isVerified", EXISTS(SELECT 1 FROM "CreatorVerificationRequest" cv WHERE cv."userId"=u."id" AND cv."status"='VERIFIED') AS "creatorVerified", COALESCE((SELECT cv."status"::text FROM "CreatorVerificationRequest" cv WHERE cv."userId"=u."id" LIMIT 1),'NOT_STARTED') AS "creatorVerificationStatus" FROM "User" u LEFT JOIN "Profile" pr ON pr."userId"=u."id" LEFT JOIN "ProviderProfile" pp ON pp."userId"=u."id" WHERE u."id"=$1 AND u."status"='ACTIVE' AND u."role"<>'ADMIN' LIMIT 1`,[profileMatch[1]]);
+      const result = await c.query(`SELECT u."id",pr."displayName",pr."avatarUrl",(SELECT ma."id" FROM "MediaAsset" ma WHERE ma."ownerId"=u."id" AND ma."objectKey"=pr."avatarUrl" LIMIT 1) AS "avatarMediaId",pr."bio",pr."city",pr."province",(SELECT COUNT(*)::int FROM "Post" p WHERE p."authorId"=u."id") AS "postsCount",(SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId"=u."id") AS "followers",(SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId"=u."id") AS "followingCount",COALESCE(pp."verificationStatus"='VERIFIED',FALSE) AS "isVerified", EXISTS(SELECT 1 FROM "CreatorVerificationRequest" cv WHERE cv."userId"=u."id" AND cv."status"='VERIFIED') AS "creatorVerified", COALESCE((SELECT cv."status"::text FROM "CreatorVerificationRequest" cv WHERE cv."userId"=u."id" LIMIT 1),'NOT_STARTED') AS "creatorVerificationStatus" FROM "User" u LEFT JOIN "Profile" pr ON pr."userId"=u."id" LEFT JOIN "ProviderProfile" pp ON pp."userId"=u."id" WHERE u."id"=$1 AND u."status"='ACTIVE' AND u."role"<>'ADMIN' LIMIT 1`,[profileMatch[1]]);
       if (!result.rows[0]) return json({success:false,message:"Profil tidak ditemukan."},404);
       return json({success:true,data:result.rows[0]});
     });
@@ -491,11 +491,14 @@ export default {
       const viewer = await getSessionUser(c,request);
       if (!viewer) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
       const limited = await userActionRateLimit(env, viewer.id, "profile-update"); if (limited) return limited;
-      const current = await c.query('SELECT "displayName","avatarUrl","bio" FROM "Profile" WHERE "userId"=$1 LIMIT 1',[viewer.id]);
+      const current = await c.query('SELECT "displayName","avatarUrl","bio","city","province" FROM "Profile" WHERE "userId"=$1 LIMIT 1',[viewer.id]);
       if (!current.rows[0]) return json({success:false,message:"Profil tidak ditemukan."},404);
       const displayName = typeof body.displayName === "string" ? body.displayName.trim() : current.rows[0].displayName;
       const bio = typeof body.bio === "string" ? body.bio.trim() : current.rows[0].bio;
       let avatarUrl = typeof body.avatarUrl === "string" ? body.avatarUrl.trim() : current.rows[0].avatarUrl;
+      const city = typeof body.city === "string" ? body.city.trim() : (current.rows[0].city || "");
+      const province = typeof body.province === "string" ? body.province.trim() : (current.rows[0].province || "");
+      if (city.length > 100 || province.length > 100) return json({success:false,message:"Kota dan provinsi maksimal 100 karakter."},400);
       if (displayName.length < 2 || displayName.length > 40) return json({success:false,message:"Nama harus 2–40 karakter."},400);
       if (typeof bio === "string" && bio.length > 1000) return json({success:false,message:"Bio maksimal 1.000 karakter."},400);
       const avatarMedia = body.avatarMedia && typeof body.avatarMedia === "object" ? body.avatarMedia as Record<string, unknown> : null;
@@ -511,7 +514,7 @@ if (avatarMedia) {
   avatarUrl = key;
   await c.query('INSERT INTO "MediaAsset" ("id","ownerId","mediaType","objectKey","contentType","byteSize","sortOrder","createdAt") VALUES ($1,$2,\'IMAGE\',$3,$4,$5,0,NOW()) ON CONFLICT ("objectKey") DO NOTHING', [crypto.randomUUID(),viewer.id,key,type,size]);
 } else if (avatarUrl && (!/^https:\/\//i.test(avatarUrl) || avatarUrl.length > 2000)) return json({success:false,message:"URL foto harus menggunakan HTTPS."},400);
-      const result = await c.query('UPDATE "Profile" SET "displayName"=$2,"bio"=$3,"avatarUrl"=$4,"updatedAt"=NOW() WHERE "userId"=$1 RETURNING "userId","displayName","avatarUrl","bio"',[viewer.id,displayName,bio || null,avatarUrl || null]);
+      const result = await c.query('UPDATE "Profile" SET "displayName"=$2,"bio"=$3,"avatarUrl"=$4,"city"=$5,"province"=$6,"updatedAt"=NOW() WHERE "userId"=$1 RETURNING "userId","displayName","avatarUrl","bio","city","province"',[viewer.id,displayName,bio || null,avatarUrl || null,city || null,province || null]);
       const saved = result.rows[0];
       const media = await c.query('SELECT "id" FROM "MediaAsset" WHERE "ownerId"=$1 AND "objectKey"=$2 LIMIT 1', [viewer.id,saved.avatarUrl]);
       return json({success:true,data:{...saved,avatarMediaId:media.rows[0]?.id || null}});
