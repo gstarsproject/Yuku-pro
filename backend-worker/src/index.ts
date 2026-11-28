@@ -393,7 +393,14 @@ export default {
       const admin = await getAdminSessionUser(c,request);
       if (!admin) return json({success:false,message:"Akses khusus admin."},401);
       const result = await c.query('SELECT pp."id",pp."userId",pp."headline",pp."experienceYears",pp."verificationStatus",pr."displayName",pr."username",COALESCE((SELECT json_agg(json_build_object(\'id\',vd."id",\'storageKey\',vd."storageKey",\'status\',vd."status",\'createdAt\',vd."createdAt")) FROM "VerificationDocument" vd WHERE vd."userId"=pp."userId" AND vd."documentType"=\'PROVIDER_IDENTITY\' AND vd."status"=\'PENDING\'),\'[]\'::json) AS "documents" FROM "ProviderProfile" pp JOIN "Profile" pr ON pr."userId"=pp."userId" WHERE pp."verificationStatus"=\'PENDING\' ORDER BY pp."userId" LIMIT 100');
-      return json({success:true,count:result.rowCount,data:result.rows});
+      const data = await Promise.all(result.rows.map(async (row: any) => ({
+        ...row,
+        documents: await Promise.all((Array.isArray(row.documents) ? row.documents : []).map(async (doc: any) => ({
+          ...doc,
+          downloadUrl: await presignMedia(env,"GET",doc.storageKey,900),
+        }))),
+      })));
+      return json({success:true,count:result.rowCount,data});
     }); } catch(e) { console.error("Pending providers failed",e); return json({success:false,message:"Daftar verifikasi provider gagal dimuat."},503); }
   }
   const providerReviewMatch = path.match(/^\/api\/v1\/admin\/providers\/([0-9a-f-]{36})\/review$/i);
