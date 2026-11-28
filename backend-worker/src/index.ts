@@ -664,7 +664,7 @@ if (avatarMedia) {
         if (!isValidMediaItem(item,user.id)) return json({success:false,message:"Data media tidak valid (format atau ukuran file tidak sesuai)."},400);
       }
       if (taggedUserIds.length) {
-        const validTags = await c.query('SELECT "id" FROM "User" WHERE "id"=ANY($1::uuid[]) AND "status"=\'ACTIVE\' AND "role"<>\'ADMIN\'',[taggedUserIds]);
+        const validTags = await c.query(`SELECT "id" FROM "User" WHERE "id"=ANY($1::uuid[]) AND "status"='ACTIVE' AND "role"<>'ADMIN'`,[taggedUserIds]);
         if (validTags.rowCount !== taggedUserIds.length) return json({success:false,message:"Salah satu akun yang ditandai tidak tersedia."},400);
         const blockedTags = await c.query('SELECT 1 FROM "UserBlock" WHERE ("blockerId"=$1 AND "blockedId"=ANY($2::uuid[])) OR ("blockedId"=$1 AND "blockerId"=ANY($2::uuid[])) LIMIT 1',[user.id,taggedUserIds]);
         if (blockedTags.rows[0]) return json({success:false,message:"Tidak dapat menandai akun yang diblokir."},403);
