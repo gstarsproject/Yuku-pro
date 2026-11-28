@@ -771,6 +771,17 @@ if (avatarMedia) {
     });
    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Notifications request failed",e); return json({success:false,message:"Notifikasi gagal dimuat."},503); }
   }
+  if (path === "/api/v1/stories/archive" && request.method === "GET") {
+   try {
+    return await db(env, async c => {
+      const user = await getSessionUser(c,request);
+      if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+      const result = await c.query('SELECT s."id",s."content",s."audience",s."createdAt",s."expiresAt",(SELECT COALESCE(json_agg(json_build_object(\'id\',ma."id",\'mediaType\',ma."mediaType",\'contentType\',ma."contentType") ORDER BY ma."sortOrder"),\'[]\'::json) FROM "MediaAsset" ma WHERE ma."storyId"=s."id") AS "media" FROM "Story" s WHERE s."userId"=$1 ORDER BY s."createdAt" DESC LIMIT 100',[user.id]);
+      return json({success:true,count:result.rowCount,data:result.rows});
+    });
+   } catch(e) { console.error("Story archive failed",e); return json({success:false,message:"Arsip story gagal dimuat."},503); }
+  }
+
   if (path === "/api/v1/stories" && ["GET","POST"].includes(request.method)) {
    try {
     return await db(env, async c => {
