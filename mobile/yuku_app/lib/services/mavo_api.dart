@@ -398,6 +398,16 @@ class MavoApi {
     return Map<String, dynamic>.from(body['data'] as Map);
   }
 
+  static Future<Map<String, dynamic>> createPaymentCheckout(String bookingId) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/v1/payments/checkout'),
+      headers: await _headers(),
+      body: jsonEncode({'bookingId': bookingId}),
+    ).timeout(const Duration(seconds: 35));
+    final body = await _decode(response);
+    return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
   static Future<Map<String, dynamic>> bookingAction(String bookingId, String action) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/v1/bookings/$bookingId/action'),
