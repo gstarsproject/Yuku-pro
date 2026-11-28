@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/mavo_api.dart';
 import '../theme/yuku_theme.dart';
 
@@ -88,6 +89,45 @@ class _BookingsScreenState extends State<BookingsScreen> {
       if (!mounted) return;
       _reload();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Booking berhasil: $label.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
+  Future<void> _pay(String bookingId) async {
+    try {
+      final checkout = await MavoApi.createPaymentCheckout(bookingId);
+      if (!mounted) return;
+      final transaction = Map<String, dynamic>.from(checkout['transaction'] as Map? ?? {});
+      final vaRows = transaction['va_numbers'] is List ? (transaction['va_numbers'] as List) : const [];
+      final va = vaRows.isNotEmpty ? Map<String, dynamic>.from(vaRows.first as Map) : <String, dynamic>{};
+      final vaNumber = va['va_number']?.toString() ?? transaction['permata_va_number']?.toString() ?? '';
+      final bank = va['bank']?.toString().toUpperCase() ?? (transaction['permata_va_number'] != null ? 'PERMATA' : 'BANK');
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Instruksi pembayaran'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Transfer melalui virtual account berikut untuk menyelesaikan booking.'),
+            const SizedBox(height: 12),
+            Text(bank, style: const TextStyle(fontWeight: FontWeight.w800)),
+            SelectableText(vaNumber.isEmpty ? 'Nomor virtual account belum tersedia. Periksa kembali beberapa saat lagi.' : vaNumber,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: 1)),
+            if (vaNumber.isNotEmpty)
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: () => Clipboard.setData(ClipboardData(text: vaNumber)),
+                icon: const Icon(Icons.copy, size: 16), label: const Text('Salin nomor'),
+              )),
+            if (transaction['expiry_time'] != null)
+              Text('Batas pembayaran: ${transaction['expiry_time']}', style: const TextStyle(fontSize: 12, color: MavoColors.muted)),
+            const SizedBox(height: 8),
+            const Text('Status pembayaran akan diperbarui otomatis setelah notifikasi gateway diterima.', style: TextStyle(fontSize: 12, color: MavoColors.muted)),
+          ]),
+          actions: [FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Mengerti'))],
+        ),
+      );
+      if (mounted) _reload();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
@@ -209,6 +249,9 @@ class _BookingsScreenState extends State<BookingsScreen> {
                         final payment = Map<String, dynamic>.from(item['payment'] as Map? ?? {});
                         final paymentStatus = payment['status']?.toString() ?? '';
                         final actions = <Widget>[];
+                        if (role == 'CUSTOMER' && status == 'AWAITING_PAYMENT' && paymentStatus != 'SUCCEEDED') {
+                          actions.add(FilledButton(onPressed: () => _pay(item['id'].toString()), child: const Text('Bayar sekarang')));
+                        }
                         if (role == 'PROVIDER' && status == 'PENDING_PROVIDER') {
                           actions.add(TextButton(onPressed: () => _performAction(item['id'].toString(), 'REJECT', 'Tolak'), child: const Text('Tolak')));
                           actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'ACCEPT', 'Terima'), child: const Text('Terima')));
