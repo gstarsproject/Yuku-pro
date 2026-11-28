@@ -503,7 +503,7 @@ export default {
       let avatarUrl = typeof body.avatarUrl === "string" ? body.avatarUrl.trim() : current.rows[0].avatarUrl;
       const city = typeof body.city === "string" ? body.city.trim() : (current.rows[0].city || "");
       const province = typeof body.province === "string" ? body.province.trim() : (current.rows[0].province || "");
-      const username = typeof body.username === "string" ? body.username.trim().toLowerCase().replace(/^@/,"") : (current.rows[0].username || null);
+      const username = typeof body.username === "string" ? (body.username.trim().toLowerCase().replace(/^@/,"") || null) : (current.rows[0].username || null);
       const isPrivate = typeof body.isPrivate === "boolean" ? body.isPrivate : current.rows[0].isPrivate === true;
       if (username && !/^[a-z0-9_]{3,24}$/.test(username)) return json({success:false,message:"Username harus 3–24 karakter, hanya huruf kecil, angka, dan garis bawah."},400);
       if (username) {
@@ -544,6 +544,8 @@ if (avatarMedia) {
       if (viewer.id === targetId) return json({success:false,message:"Kamu tidak bisa mengikuti akun sendiri."},400);
       const target = await c.query('SELECT "id" FROM "User" WHERE "id"=$1 AND "status"=\'ACTIVE\' AND "role"<>\'ADMIN\' LIMIT 1',[targetId]);
       if (!target.rows[0]) return json({success:false,message:"Akun tidak ditemukan."},404);
+      const blockCheck = await c.query('SELECT EXISTS(SELECT 1 FROM "UserBlock" WHERE ("blockerId"=$1 AND "blockedId"=$2) OR ("blockerId"=$2 AND "blockedId"=$1)) AS blocked',[viewer.id,targetId]);
+      if (blockCheck.rows[0]?.blocked) return json({success:false,message:"Interaksi tidak tersedia untuk akun ini."},403);
       if (request.method === "POST") {
         const created = await c.query('INSERT INTO "Follow" ("id","followerId","followingId","createdAt") VALUES ($1,$2,$3,NOW()) ON CONFLICT ("followerId","followingId") DO NOTHING RETURNING "id"',[crypto.randomUUID(),viewer.id,targetId]);
         if (created.rows[0]) await c.query('INSERT INTO "Notification" ("id","recipientId","actorId","type","entityId","message","createdAt") VALUES ($1,$2,$3,\'FOLLOW\',$4,$5,NOW())',[crypto.randomUUID(),targetId,viewer.id,targetId,(viewer.displayName || "Seseorang") + " mulai mengikuti kamu."]);
