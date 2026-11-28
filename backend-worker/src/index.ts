@@ -1028,7 +1028,7 @@ if (avatarMedia) {
     } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider service publish failed",e); return json({success:false,message:"Status layanan gagal diperbarui."},503); }
   }
 
-  const bookingActionMatch = path.match(/^\\/api\\/v1\\/bookings\\/([0-9a-f-]{36})\\/action$/i);
+  const bookingActionMatch = path.match(/^\/api\/v1\/bookings\/([0-9a-f-]{36})\/action$/i);
   if (bookingActionMatch && request.method === "POST") {
     try {
       return await db(env, async c => {
