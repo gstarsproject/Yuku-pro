@@ -149,16 +149,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ])),
   );
 
-  Widget _postGrid() {
-    if (_posts.isEmpty) return const Padding(padding: EdgeInsets.all(34), child: Column(children: [
+  Widget _postGrid({bool videoOnly = false}) {
+    final visiblePosts = videoOnly ? _posts.where((post) { final media = post['media']; return media is List && media.any((item) => item is Map && item['mediaType'] == 'VIDEO'); }).toList() : _posts;
+    if (visiblePosts.isEmpty) return const Padding(padding: EdgeInsets.all(34), child: Column(children: [
       Icon(Icons.photo_library_outlined, size: 42, color: MavoColors.muted),
       SizedBox(height: 8), Text('Belum ada postingan', style: TextStyle(fontWeight: FontWeight.w800)),
       Text('Postingan yang kamu bagikan akan muncul di sini.', style: TextStyle(fontSize: 11, color: MavoColors.muted)),
     ]));
     return GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-      itemCount: _posts.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 3, mainAxisSpacing: 3),
+      itemCount: visiblePosts.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 3, mainAxisSpacing: 3),
       itemBuilder: (context, index) {
-        final post = _posts[index];
+        final post = visiblePosts[index];
         final media = post['media'] is List ? List<Map<String, dynamic>>.from((post['media'] as List).map((e) => Map<String, dynamic>.from(e as Map))) : <Map<String, dynamic>>[];
         final first = media.isEmpty ? null : media.first;
         return Container(color: MavoColors.violetSoft, child: first == null
@@ -207,10 +208,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]),
       const SizedBox(height: 12),
       if (_tab == 0) _postGrid()
-      else Padding(padding: const EdgeInsets.all(34), child: Column(children: [
-        Icon(_tab == 1 ? Icons.video_library_outlined : Icons.person_pin_outlined, size: 40, color: MavoColors.muted),
-        const SizedBox(height: 8),
-        Text(_tab == 1 ? 'Video akan tampil bersama postingan.' : 'Belum ada konten yang menandai kamu.', style: const TextStyle(fontSize: 12, color: MavoColors.muted), textAlign: TextAlign.center),
+      else if (_tab == 1) _postGrid(videoOnly: true)
+      else const Padding(padding: EdgeInsets.all(34), child: Column(children: [
+        Icon(Icons.person_pin_outlined, size: 40, color: MavoColors.muted),
+        SizedBox(height: 8),
+        Text('Belum ada konten yang menandai kamu.', style: TextStyle(fontSize: 12, color: MavoColors.muted), textAlign: TextAlign.center),
       ])),
     ])),
   );
