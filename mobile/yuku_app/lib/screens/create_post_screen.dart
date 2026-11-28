@@ -17,10 +17,15 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   final List<XFile> _attachments = [];
   String _audience = 'Publik';
   bool _publishing = false;
+  final _tagSearch = TextEditingController();
+  List<Map<String, dynamic>> _tagResults = [];
+  final List<Map<String, dynamic>> _taggedUsers = [];
+  bool _searchingTags = false;
 
   @override
   void dispose() {
     _controller.dispose();
+    _tagSearch.dispose();
     super.dispose();
   }
 
@@ -58,6 +63,33 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _searchTagUsers() async {
+    final query = _tagSearch.text.trim();
+    if (query.length < 2) { _showError('Masukkan minimal 2 karakter untuk mencari akun.'); return; }
+    setState(() => _searchingTags = true);
+    try {
+      final results = await MavoApi.searchUsers(query);
+      if (!mounted) return;
+      setState(() => _tagResults = results.where((u) => !_taggedUsers.any((t) => t['id'] == u['id'])).toList());
+    } catch (e) { if (mounted) _showError('Pencarian akun gagal: $e'); }
+    finally { if (mounted) setState(() => _searchingTags = false); }
+  }
+
+  void _toggleTaggedUser(Map<String, dynamic> user) {
+    final id = user['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    setState(() {
+      if (_taggedUsers.any((u) => u['id'] == id)) {
+        _taggedUsers.removeWhere((u) => u['id'] == id);
+      } else if (_taggedUsers.length < 10) {
+        _taggedUsers.add(user);
+        _tagResults.removeWhere((u) => u['id'] == id);
+      } else {
+        _showError('Maksimal 10 akun yang bisa ditandai.');
+      }
+    });
+  }
+
   Future<void> _publishDraft() async {
     if (_controller.text.trim().isEmpty && _attachments.isEmpty) {
       _showError('Tulis sesuatu atau tambahkan foto/video sebelum membagikan.');
@@ -72,10 +104,11 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         content: _controller.text,
         audience: audience,
         files: List<XFile>.unmodifiable(_attachments),
+        taggedUserIds: _taggedUsers.map((u) => u['id'].toString()).toList(),
       );
       if (!mounted) return;
       _controller.clear();
-      setState(() => _attachments.clear());
+      setState(() { _attachments.clear(); _taggedUsers.clear(); _tagResults.clear(); });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Postingan berhasil dibagikan ke MAVO.')),
       );
@@ -198,6 +231,32 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                   },
                 ),
               ),
+            ],
+            if (_taggedUsers.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(spacing: 6, runSpacing: 6, children: _taggedUsers.map((u) => InputChip(
+                label: Text(u['displayName']?.toString() ?? 'Pengguna'),
+                onDeleted: _publishing ? null : () => _toggleTaggedUser(u),
+                avatar: const Icon(Icons.person, size: 16),
+              )).toList()),
+            ],
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: TextField(controller: _tagSearch, enabled: !_publishing,
+                decoration: const InputDecoration(isDense: true, hintText: 'Cari nama untuk ditandai', prefixIcon: Icon(Icons.person_search), border: OutlineInputBorder()))),
+              const SizedBox(width: 8),
+              IconButton.filled(onPressed: _publishing || _searchingTags ? null : _searchTagUsers,
+                icon: _searchingTags ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search)),
+            ]),
+            if (_tagResults.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(constraints: const BoxConstraints(maxHeight: 180),
+                decoration: BoxDecoration(color: MavoColors.violetSoft, borderRadius: BorderRadius.circular(12)),
+                child: ListView.builder(shrinkWrap: true, itemCount: _tagResults.length, itemBuilder: (_, i) {
+                  final u = _tagResults[i];
+                  return ListTile(dense: true, title: Text(u['displayName']?.toString() ?? 'Pengguna'),
+                    trailing: const Icon(Icons.add_circle_outline), onTap: _publishing ? null : () => _toggleTaggedUser(u));
+                })),
             ],
             const Divider(height: 24),
             const Text('Tambahkan ke postingan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: MavoColors.midnight)),
