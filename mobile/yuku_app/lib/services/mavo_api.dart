@@ -65,14 +65,14 @@ class MavoApi {
     return (body['data'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  static Future<Map<String, dynamic>> createPost({required String content, String audience = 'PUBLIC', List<XFile> files = const []}) async {
+  static Future<Map<String, dynamic>> createPost({required String content, String audience = 'PUBLIC', List<XFile> files = const [], List<String> taggedUserIds = const []}) async {
     final media = <Map<String, dynamic>>[];
     for (final file in files) {
       media.add(await _uploadMedia(file));
     }
     final response = await http.post(Uri.parse('$baseUrl/api/v1/posts'),
       headers: await _headers(),
-      body: jsonEncode({'content': content.trim(), 'audience': audience, 'media': media}))
+      body: jsonEncode({'content': content.trim(), 'audience': audience, 'media': media, 'taggedUserIds': taggedUserIds}))
       .timeout(const Duration(seconds: 25));
     final body = await _decode(response);
     return Map<String, dynamic>.from(body['data'] as Map);
@@ -153,6 +153,12 @@ class MavoApi {
     final body = await _decode(response);
     return (body['data'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> taggedPosts(String userId) async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/users/$userId/tagged'), headers: await _headers());
+    final body = await _decode(response);
+    return (body['data'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   static Future<List<Map<String, dynamic>>> blockedUsers() async {
