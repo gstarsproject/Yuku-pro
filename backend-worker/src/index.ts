@@ -319,6 +319,104 @@ export default {
    } catch(e) { console.error("Admin overview failed",e); return json({success:false,message:"Data dashboard admin gagal dimuat."},503); }
   }
 
+  if (path === "/api/v1/provider/verification/document-upload-url" && request.method === "POST") {
+    try {
+      const body = await readRequestBody(request);
+      const contentType = typeof body.contentType === "string" ? body.contentType.toLowerCase() : "";
+      const byteSize = Number(body.byteSize || 0);
+      const extensions: Record<string,string> = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+      const extension = extensions[contentType];
+      if (!extension || !Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > 10*1024*1024)
+        return json({success:false,message:"Dokumen harus JPG, PNG, atau WEBP maksimal 10 MB."},400);
+      return await db(env, async c => {
+        const user = await getSessionUser(c,request);
+        if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+        if (user.role !== "PROVIDER") return json({success:false,message:"Akun provider diperlukan."},403);
+        const limited = await userActionRateLimit(env,user.id,"provider-document-upload"); if (limited) return limited;
+        const objectKey = "provider-verification/"+user.id+"/"+crypto.randomUUID()+"."+extension;
+        const uploadUrl = await presignMedia(env,"PUT",objectKey,900,contentType);
+        return json({success:true,data:{objectKey,uploadUrl,method:"PUT",headers:{"Content-Type":contentType},expiresIn:900}});
+      });
+    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider document upload URL failed",e); return json({success:false,message:"Tidak dapat menyiapkan unggahan dokumen."},503); }
+  }
+  if (path === "/api/v1/provider/verification" && request.method === "GET") {
+    try { return await db(env, async c => {
+      const user = await getSessionUser(c,request);
+      if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+      if (user.role !== "PROVIDER") return json({success:false,message:"Akun provider diperlukan."},403);
+      const provider = await c.query('SELECT "verificationStatus" FROM "ProviderProfile" WHERE "userId"=$1 LIMIT 1',[user.id]);
+      if (!provider.rows[0]) return json({success:false,message:"Profil provider belum tersedia."},404);
+      const docs = await c.query('SELECT "id","documentType","status","createdAt","reviewedAt" FROM "VerificationDocument" WHERE "userId"=$1 AND "documentType"=\'PROVIDER_IDENTITY\' ORDER BY "createdAt" DESC LIMIT 5',[user.id]);
+      return json({success:true,data:{verificationStatus:provider.rows[0].verificationStatus,documents:docs.rows}});
+    }); } catch(e) { console.error("Provider verification status failed",e); return json({success:false,message:"Status verifikasi provider gagal dimuat."},503); }
+  }
+  if (path === "/api/v1/provider/verification" && request.method === "POST") {
+    try {
+      const body = await readRequestBody(request);
+      const documentKeys = Array.isArray(body.documentKeys) ? body.documentKeys : [];
+      if (documentKeys.length < 1 || documentKeys.length > 3 || documentKeys.some(k=>typeof k!=="string"))
+        return json({success:false,message:"Lampirkan 1–3 dokumen identitas atau portofolio."},400);
+      return await db(env, async c => {
+        const user = await getSessionUser(c,request);
+        if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+        if (user.role !== "PROVIDER") return json({success:false,message:"Akun provider diperlukan."},403);
+        const limited = await userActionRateLimit(env,user.id,"provider-verification-submit"); if (limited) return limited;
+        const provider = await c.query('SELECT "id","verificationStatus" FROM "ProviderProfile" WHERE "userId"=$1 LIMIT 1',[user.id]);
+        if (!provider.rows[0]) return json({success:false,message:"Profil provider belum tersedia."},404);
+        if (provider.rows[0].verificationStatus === "PENDING") return json({success:false,message:"Pengajuan provider sedang ditinjau."},409);
+        if (provider.rows[0].verificationStatus === "VERIFIED") return json({success:false,message:"Provider sudah terverifikasi."},409);
+        const prefix = "provider-verification/"+user.id+"/";
+        for (const key of documentKeys as string[]) {
+          const name = key.startsWith(prefix) ? key.slice(prefix.length) : "";
+          if (!/^[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(name)) return json({success:false,message:"Dokumen verifikasi tidak valid."},400);
+          const headUrl = await presignMedia(env,"HEAD",key,300);
+          const head = await fetch(headUrl,{method:"HEAD"});
+          if (!head.ok) return json({success:false,message:"Ada dokumen yang belum berhasil diunggah."},400);
+          const size = Number(head.headers.get("content-length") || 0);
+          if (!Number.isSafeInteger(size) || size<1 || size>10*1024*1024) return json({success:false,message:"Ukuran dokumen tidak valid."},400);
+        }
+        await c.query("BEGIN");
+        try {
+          await c.query('UPDATE "VerificationDocument" SET "status"=\'REJECTED\' WHERE "userId"=$1 AND "documentType"=\'PROVIDER_IDENTITY\' AND "status"=\'PENDING\'',[user.id]);
+          for (const key of documentKeys as string[]) {
+            await c.query('INSERT INTO "VerificationDocument" ("id","userId","documentType","storageKey","status","createdAt") VALUES ($1,$2,\'PROVIDER_IDENTITY\',$3,\'PENDING\',NOW())',[crypto.randomUUID(),user.id,key]);
+          }
+          await c.query('UPDATE "ProviderProfile" SET "verificationStatus"=\'PENDING\' WHERE "userId"=$1',[user.id]);
+          await c.query("COMMIT");
+          return json({success:true,message:"Dokumen provider berhasil dikirim untuk ditinjau.",data:{verificationStatus:"PENDING"}},201);
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider verification submit failed",e); return json({success:false,message:"Pengajuan verifikasi provider gagal disimpan."},503); }
+  }
+  if (path === "/api/v1/admin/providers/pending" && request.method === "GET") {
+    try { return await db(env, async c => {
+      const admin = await getAdminSessionUser(c,request);
+      if (!admin) return json({success:false,message:"Akses khusus admin."},401);
+      const result = await c.query('SELECT pp."id",pp."userId",pp."headline",pp."experienceYears",pp."verificationStatus",pr."displayName",pr."username",COALESCE((SELECT json_agg(json_build_object(\'id\',vd."id",\'storageKey\',vd."storageKey",\'status\',vd."status",\'createdAt\',vd."createdAt")) FROM "VerificationDocument" vd WHERE vd."userId"=pp."userId" AND vd."documentType"=\'PROVIDER_IDENTITY\' AND vd."status"=\'PENDING\'),\'[]\'::json) AS "documents" FROM "ProviderProfile" pp JOIN "Profile" pr ON pr."userId"=pp."userId" WHERE pp."verificationStatus"=\'PENDING\' ORDER BY pp."userId" LIMIT 100');
+      return json({success:true,count:result.rowCount,data:result.rows});
+    }); } catch(e) { console.error("Pending providers failed",e); return json({success:false,message:"Daftar verifikasi provider gagal dimuat."},503); }
+  }
+  const providerReviewMatch = path.match(/^\/api\/v1\/admin\/providers\/([0-9a-f-]{36})\/review$/i);
+  if (providerReviewMatch && request.method === "POST") {
+    try {
+      const body = await readRequestBody(request);
+      const status = typeof body.status === "string" ? body.status.toUpperCase() : "";
+      if (!["VERIFIED","REJECTED"].includes(status)) return json({success:false,message:"Status review tidak valid."},400);
+      return await db(env, async c => {
+        const admin = await getAdminSessionUser(c,request);
+        if (!admin) return json({success:false,message:"Akses khusus admin."},401);
+        await c.query("BEGIN");
+        try {
+          const updated = await c.query('UPDATE "ProviderProfile" SET "verificationStatus"=$1 WHERE "id"=$2 AND "verificationStatus"=\'PENDING\' RETURNING "id","userId","verificationStatus"',[status,providerReviewMatch[1]]);
+          if (!updated.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Pengajuan provider tidak ditemukan atau sudah ditinjau."},404); }
+          await c.query('UPDATE "VerificationDocument" SET "status"=$1,"reviewedAt"=NOW() WHERE "userId"=$2 AND "documentType"=\'PROVIDER_IDENTITY\' AND "status"=\'PENDING\'',[status==="VERIFIED"?"APPROVED":"REJECTED",updated.rows[0].userId]);
+          await c.query("COMMIT");
+          return json({success:true,data:updated.rows[0]});
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider review failed",e); return json({success:false,message:"Review provider gagal diproses."},503); }
+  }
+
   if (path === "/api/v1/provider/me" && request.method === "GET") {
     try {
       return await db(env, async c => {
