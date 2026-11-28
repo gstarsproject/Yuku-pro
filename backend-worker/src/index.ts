@@ -649,10 +649,11 @@ if (avatarMedia) {
     const content = typeof body.content === "string" ? body.content.trim() : "";
     const audience = typeof body.audience === "string" ? body.audience : "PUBLIC";
     const media = Array.isArray(body.media) ? body.media : [];
+    const taggedUserIds = Array.isArray(body.taggedUserIds) ? [...new Set(body.taggedUserIds.filter((id): id is string => typeof id === "string"))] : [];
     const locationName = typeof body.locationName === "string" ? body.locationName.trim().slice(0,200) : null;
     const latitude = typeof body.latitude === "number" ? body.latitude : null;
     const longitude = typeof body.longitude === "number" ? body.longitude : null;
-    if ((!content && media.length === 0) || content.length > MAX_POST_CONTENT_LENGTH || media.length > 10) return json({success:false,message:"Isi postingan atau media wajib diisi (maksimal 10 file)."},400);
+    if ((!content && media.length === 0) || content.length > MAX_POST_CONTENT_LENGTH || media.length > 10 || taggedUserIds.length > 10) return json({success:false,message:"Isi postingan atau media wajib diisi (maksimal 10 file dan 10 tag)."},400);
     if (!["PUBLIC","FOLLOWERS","PRIVATE"].includes(audience)) return json({success:false,message:"Pilihan privasi tidak valid."},400);
     if ((latitude === null) !== (longitude === null) || (latitude !== null && (Math.abs(latitude)>90 || Math.abs(longitude!)>180))) return json({success:false,message:"Koordinat lokasi tidak valid."},400);
     return await db(env, async c => {
@@ -662,6 +663,12 @@ if (avatarMedia) {
       for (const item of media) {
         if (!isValidMediaItem(item,user.id)) return json({success:false,message:"Data media tidak valid (format atau ukuran file tidak sesuai)."},400);
       }
+      if (taggedUserIds.length) {
+        const validTags = await c.query('SELECT "id" FROM "User" WHERE "id"=ANY($1::uuid[]) AND "status"=\\'ACTIVE\\' AND "role"<>\\'ADMIN\\'',[taggedUserIds]);
+        if (validTags.rowCount !== taggedUserIds.length) return json({success:false,message:"Salah satu akun yang ditandai tidak tersedia."},400);
+        const blockedTags = await c.query('SELECT 1 FROM "UserBlock" WHERE ("blockerId"=$1 AND "blockedId"=ANY($2::uuid[])) OR ("blockedId"=$1 AND "blockerId"=ANY($2::uuid[])) LIMIT 1',[user.id,taggedUserIds]);
+        if (blockedTags.rows[0]) return json({success:false,message:"Tidak dapat menandai akun yang diblokir."},403);
+      }
       const id = crypto.randomUUID();
       await c.query("BEGIN");
       try {
@@ -670,12 +677,36 @@ if (avatarMedia) {
           const item=media[i];
           await c.query('INSERT INTO "MediaAsset" ("id","ownerId","postId","mediaType","objectKey","contentType","byteSize","sortOrder","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())',[crypto.randomUUID(),user.id,id,item.mediaType,item.objectKey,item.contentType,Number(item.byteSize),i]);
         }
+        for (const taggedId of taggedUserIds) {
+          await c.query('INSERT INTO "PostTag" ("id","postId","userId","taggedById","createdAt") VALUES ($1,$2,$3,$4,NOW()) ON CONFLICT ("postId","userId") DO NOTHING',[crypto.randomUUID(),id,taggedId,user.id]);
+        }
         await c.query("COMMIT");
         return json({success:true,data:{...result.rows[0],authorName:user.displayName,authorAvatar:user.avatarUrl}},201);
       } catch(e) { await c.query("ROLLBACK"); throw e; }
     });
    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Create post failed",e); return json({success:false,message:"Postingan gagal disimpan. Coba lagi."},503); }
   }
+  const taggedMatch = path.match(/^\\/api\\/v1\\/users\\/([0-9a-f-]{36})\\/tagged$/i);
+  if (taggedMatch && request.method === "GET") {
+   try {
+    return await db(env, async c => {
+      const viewer = await getSessionUser(c,request);
+      if (!viewer) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+      const targetId = taggedMatch[1];
+      const access = await c.query('SELECT COALESCE("isPrivate",FALSE) AS private FROM "Profile" WHERE "userId"=$1',[targetId]);
+      const follows = await c.query('SELECT EXISTS(SELECT 1 FROM "Follow" WHERE "followerId"=$1 AND "followingId"=$2) AS following',[viewer.id,targetId]);
+      if (access.rows[0]?.private && viewer.id!==targetId && !follows.rows[0]?.following) return json({success:false,message:"Akun ini privat."},403);
+      const result = await c.query(`SELECT p."id",p."authorId",p."content",p."audience",p."createdAt",pr."displayName" AS "authorName",
+        (SELECT COALESCE(json_agg(json_build_object('id',ma."id",'mediaType',ma."mediaType",'contentType',ma."contentType") ORDER BY ma."sortOrder"),'[]'::json) FROM "MediaAsset" ma WHERE ma."postId"=p."id") AS "media"
+        FROM "PostTag" t JOIN "Post" p ON p."id"=t."postId" JOIN "Profile" pr ON pr."userId"=p."authorId"
+        WHERE t."userId"=$1 AND (p."audience"='PUBLIC' OR p."authorId"=$2 OR (p."audience"='FOLLOWERS' AND EXISTS(SELECT 1 FROM "Follow" f WHERE f."followerId"=$2 AND f."followingId"=p."authorId")))
+        AND NOT EXISTS(SELECT 1 FROM "UserBlock" b WHERE (b."blockerId"=$2 AND b."blockedId"=p."authorId") OR (b."blockerId"=p."authorId" AND b."blockedId"=$2))
+        ORDER BY p."createdAt" DESC LIMIT 100`,[targetId,viewer.id]);
+      return json({success:true,count:result.rowCount,data:result.rows});
+    });
+   } catch(e) { console.error("Tagged posts failed",e); return json({success:false,message:"Konten yang menandai kamu gagal dimuat."},503); }
+  }
+
   if (path === "/api/v1/users/search" && request.method === "GET") {
    try {
     return await db(env, async c => {
