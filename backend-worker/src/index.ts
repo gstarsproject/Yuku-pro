@@ -1133,6 +1133,74 @@ if (avatarMedia) {
     } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider service publish failed",e); return json({success:false,message:"Status layanan gagal diperbarui."},503); }
   }
 
+  if (path === "/api/v1/bookings" && request.method === "POST") {
+    try {
+      const body = await readRequestBody(request);
+      const serviceId = typeof body.serviceId === "string" ? body.serviceId : "";
+      const startsAt = typeof body.startsAt === "string" ? new Date(body.startsAt) : new Date(NaN);
+      const durationMinutes = Number(body.durationMinutes);
+      const attendeeCount = Number(body.attendeeCount ?? 1);
+      const serviceMode = typeof body.serviceMode === "string" ? body.serviceMode.toUpperCase() : "";
+      const customerNote = typeof body.customerNote === "string" ? body.customerNote.trim() : "";
+      if (!/^[0-9a-f-]{36}$/i.test(serviceId) || !Number.isFinite(startsAt.getTime()) ||
+          !Number.isInteger(durationMinutes) || durationMinutes < 15 || durationMinutes > 1440 ||
+          !Number.isInteger(attendeeCount) || attendeeCount < 1 || attendeeCount > 50 ||
+          !["ONLINE","OFFLINE"].includes(serviceMode) || customerNote.length > 2000)
+        return json({success:false,message:"Periksa layanan, jadwal, durasi, jumlah peserta, dan catatan booking."},400);
+      if (startsAt.getTime() < Date.now() + 15*60*1000) return json({success:false,message:"Jadwal booking harus minimal 15 menit dari sekarang."},400);
+      const endsAt = new Date(startsAt.getTime() + durationMinutes*60*1000);
+      return await db(env, async c => {
+        const user = await getSessionUser(c,request);
+        if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+        if (user.role !== "CUSTOMER") return json({success:false,message:"Hanya akun pelanggan yang dapat membuat booking."},403);
+        const limited = await userActionRateLimit(env,user.id,"booking-create"); if (limited) return limited;
+        await c.query("BEGIN");
+        try {
+          const found = await c.query(
+            'SELECT s."id",s."providerId",s."mode",s."priceAmount",s."priceUnit",s."durationMinutes",s."currency",p."id" AS "providerProfileId",p."verificationStatus",cr."rateBps",cr."minFee",cr."maxFee" FROM "Service" s JOIN "ProviderProfile" p ON p."id"=s."providerId" JOIN "CommissionRule" cr ON cr."categoryId"=s."categoryId" AND cr."isActive"=TRUE JOIN "User" u ON u."id"=p."userId" WHERE s."id"=$1 AND s."isPublished"=TRUE AND p."verificationStatus"='VERIFIED' AND u."status"='ACTIVE' FOR UPDATE OF s',
+            [serviceId],
+          );
+          const service = found.rows[0];
+          if (!service) { await c.query("ROLLBACK"); return json({success:false,message:"Layanan tidak tersedia atau provider belum memenuhi persyaratan."},404); }
+          if (service.providerId === user.id) { await c.query("ROLLBACK"); return json({success:false,message:"Kamu tidak dapat memesan layanan sendiri."},400); }
+          if (service.mode !== "BOTH" && service.mode !== serviceMode) { await c.query("ROLLBACK"); return json({success:false,message:"Mode layanan yang dipilih tidak tersedia."},400); }
+          if (service.durationMinutes && durationMinutes !== service.durationMinutes) { await c.query("ROLLBACK"); return json({success:false,message:"Durasi booking harus sesuai durasi layanan."},400); }
+          const availability = await c.query(
+            'SELECT 1 FROM "Availability" WHERE "providerId"=$1 AND "isBlocked"=TRUE AND "startsAt"<$3 AND "endsAt">$2 LIMIT 1',
+            [service.providerProfileId,startsAt,endsAt],
+          );
+          if (availability.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Provider tidak tersedia pada jadwal tersebut."},409); }
+          const overlap = await c.query(
+            'SELECT 1 FROM "Booking" WHERE "providerId"=$1 AND "status" IN (\'PENDING_PROVIDER\',\'ACCEPTED\',\'AWAITING_PAYMENT\',\'PAID\',\'IN_PROGRESS\') AND "startsAt"<$3 AND "endsAt">$2 LIMIT 1',
+            [service.providerId,startsAt,endsAt],
+          );
+          if (overlap.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Jadwal bertabrakan dengan booking lain."},409); }
+          let units = 1;
+          if (service.priceUnit === "HOUR") units = Math.ceil(durationMinutes/60);
+          else if (service.priceUnit === "DAY") units = Math.ceil(durationMinutes/1440);
+          const serviceAmount = Number(service.priceAmount)*units;
+          const rawFee = Math.floor(serviceAmount*Number(service.rateBps)/10000);
+          const platformFee = Math.min(service.maxFee == null ? Number.MAX_SAFE_INTEGER : Number(service.maxFee),Math.max(Number(service.minFee),rawFee));
+          const totalAmount = serviceAmount+platformFee;
+          if (![serviceAmount,platformFee,totalAmount].every(Number.isSafeInteger) || totalAmount > 2000000000) {
+            await c.query("ROLLBACK"); return json({success:false,message:"Perhitungan harga layanan tidak valid."},400);
+          }
+          const id = crypto.randomUUID();
+          const created = await c.query(
+            'INSERT INTO "Booking" ("id","customerId","providerId","serviceId","status","startsAt","endsAt","durationMinutes","attendeeCount","serviceMode","currency","serviceAmount","platformFee","travelFee","totalAmount","customerNote","createdAt","updatedAt") VALUES ($1,$2,$3,$4,\'PENDING_PROVIDER\',$5,$6,$7,$8,$9,$10,$11,$12,0,$13,$14,NOW(),NOW()) RETURNING "id","status","startsAt","endsAt","durationMinutes","attendeeCount","serviceAmount","platformFee","travelFee","totalAmount","currency"',
+            [id,user.id,service.providerId,service.id,startsAt,endsAt,durationMinutes,attendeeCount,serviceMode,service.currency,serviceAmount,platformFee,totalAmount,customerNote || null],
+          );
+          await c.query("COMMIT");
+          return json({success:true,message:"Booking berhasil dikirim ke provider. Pembayaran tersedia setelah provider menerima pesanan.",data:created.rows[0]},201);
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) {
+      if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status);
+      console.error("Booking create failed",e);
+      return json({success:false,message:"Booking gagal dibuat."},503);
+    }
+  }
+
   const bookingActionMatch = path.match(/^\/api\/v1\/bookings\/([0-9a-f-]{36})\/action$/i);
   if (bookingActionMatch && request.method === "POST") {
     try {
