@@ -371,6 +371,17 @@ class MavoApi {
     await _decode(response);
   }
 
+  static Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    final response = await http.post(Uri.parse('$baseUrl/api/v1/auth/change-password'),
+      headers: await _headers(), body: jsonEncode({'currentPassword': currentPassword, 'newPassword': newPassword}));
+    await _decode(response);
+  }
+
+  static Future<void> logoutAll() async {
+    final response = await http.post(Uri.parse('$baseUrl/api/v1/auth/logout-all'), headers: await _headers(), body: jsonEncode({}));
+    await _decode(response);
+  }
+
   static Future<void> logout() async {
     try {
       await http.post(Uri.parse('$baseUrl/api/v1/auth/logout'), headers: await _headers());
