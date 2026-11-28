@@ -165,7 +165,7 @@ class _ServiceCard extends StatelessWidget {
   final supportedMode = item['mode']?.toString() ?? 'BOTH';
   String selectedMode = supportedMode == 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
   final note = TextEditingController();
-  final duration = int.tryParse(item['durationMinutes']?.toString() ?? '') ?? 60;
+  final duration = int.tryParse(item['durationMinutes']?.toString() ?? '') ?? (item['priceUnit'] == 'DAY' ? 1440 : 60);
   DateTime selectedDate = DateTime.now().add(const Duration(days: 1));
   TimeOfDay selectedTime = const TimeOfDay(hour: 10, minute: 0);
   final accepted = await showDialog<bool>(
