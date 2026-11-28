@@ -456,6 +456,13 @@ class MavoApi {
         .map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  static Future<int> unreadNotificationCount() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/notifications'),
+      headers: await _headers()).timeout(const Duration(seconds: 20));
+    final body = await _decode(response);
+    return (body['unreadCount'] as num?)?.toInt() ?? 0;
+  }
+
   static Future<void> markNotificationsRead() async {
     final response = await http.post(Uri.parse('$baseUrl/api/v1/notifications'),
       headers: await _headers(), body: jsonEncode({}));
