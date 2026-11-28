@@ -970,7 +970,7 @@ if (avatarMedia) {
         if (!provider.rows[0]) return json({success:false,message:"Profil provider belum tersedia."},404);
         if (request.method === "GET") {
           const result = await c.query(
-            'SELECT s."id",s."title",s."description",s."mode",s."priceAmount",s."currency",s."priceUnit",s."durationMinutes",s."city",s."province",s."isPublished",s."createdAt",c."name" AS "categoryName",c."slug" AS "categorySlug" FROM "Service" s JOIN "Category" c ON c."id"=s."categoryId" WHERE s."providerId"=$1 ORDER BY s."createdAt" DESC LIMIT 100',
+            'SELECT s."id",s."title",s."description",s."mode",s."priceAmount",s."currency",s."priceUnit",s."durationMinutes",s."city",s."province",s."isPublished",s."createdAt",c."name" AS "categoryName",c."slug" AS "categorySlug",COALESCE(cr."isActive",FALSE) AS "commissionActive" FROM "Service" s JOIN "Category" c ON c."id"=s."categoryId" LEFT JOIN "CommissionRule" cr ON cr."categoryId"=c."id" WHERE s."providerId"=$1 ORDER BY s."createdAt" DESC LIMIT 100',
             [provider.rows[0].id],
           );
           return json({success:true,count:result.rowCount,data:result.rows,verificationStatus:provider.rows[0].verificationStatus});
