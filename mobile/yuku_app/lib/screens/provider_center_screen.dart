@@ -287,7 +287,9 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
                     Text('${service['categoryName'] ?? 'Kategori'} • ${_price(service)}', style: const TextStyle(color: MavoColors.muted, fontSize: 12)),
                     const SizedBox(height: 8),
                     if (_provider?['verificationStatus'] != 'VERIFIED')
-                      const Text('Publikasi terkunci sampai provider terverifikasi.', style: TextStyle(color: MavoColors.muted, fontSize: 11))
+                      const Text('Publikasi terkunci: selesaikan verifikasi provider terlebih dahulu.', style: TextStyle(color: MavoColors.muted, fontSize: 11))
+                    else if (service['commissionActive'] != true && service['isPublished'] != true)
+                      const Text('Belum bisa tayang: aturan komisi untuk kategori ini belum diaktifkan admin.', style: TextStyle(color: MavoColors.muted, fontSize: 11))
                     else
                       Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => _togglePublish(service, service['isPublished'] != true), child: Text(service['isPublished'] == true ? 'Jadikan draft' : 'Publikasikan'))),
                   ]),
