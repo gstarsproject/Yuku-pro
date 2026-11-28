@@ -187,6 +187,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _changePassword() async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    try {
+      final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Ubah password'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'Password saat ini')),
+          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'Password baru (min. 10 karakter)')),
+          TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'Ulangi password baru')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Simpan')),
+        ],
+      ));
+      if (ok != true || !mounted) return;
+      if (next.text.length < 10 || next.text != confirm.text) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password baru minimal 10 karakter dan harus sama dengan konfirmasi.')));
+        return;
+      }
+      await MavoApi.changePassword(currentPassword: current.text, newPassword: next.text);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password berhasil diperbarui.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal mengubah password: $e')));
+    } finally { current.dispose(); next.dispose(); confirm.dispose(); }
+  }
+
   Future<void> _openProfileSettings() async {
     bool isPrivate = _profile['isPrivate'] == true;
     await showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true,
@@ -206,6 +235,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             }),
           ListTile(leading: const Icon(Icons.block_outlined), title: const Text('Akun yang diblokir'), onTap: () { Navigator.pop(sheetContext); _openBlockedUsers(); }),
           ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Arsip Stories'), onTap: () { Navigator.pop(sheetContext); _openStoryArchive(); }),
+          ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Ubah password'), subtitle: const Text('Perbarui keamanan akun'), onTap: () { Navigator.pop(sheetContext); _changePassword(); }),
+          ListTile(leading: const Icon(Icons.devices_outlined), title: const Text('Keluar dari semua perangkat'), onTap: () async {
+            final confirmAll = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+              title: const Text('Akhiri semua sesi?'), content: const Text('Semua perangkat akan dikeluarkan, termasuk perangkat ini.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Keluar semua'))]));
+            if (confirmAll == true) {
+              try { await MavoApi.logoutAll(); if (mounted) Navigator.of(context).popUntil((route) => route.isFirst); }
+              catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal mengakhiri sesi: $e'))); }
+            }
+          }),
           ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar dari akun'), onTap: () async {
             final confirm = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
               title: const Text('Keluar dari MAVO?'), content: const Text('Kamu perlu login kembali untuk menggunakan akun ini.'),
