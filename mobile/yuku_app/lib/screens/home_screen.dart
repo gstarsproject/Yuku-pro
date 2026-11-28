@@ -16,6 +16,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedFeed = 0;
+  late Future<int> _unreadFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _unreadFuture = MavoApi.unreadNotificationCount();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,8 +53,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text('Connect. Share. Explore.', style: TextStyle(color: MavoColors.muted, fontSize: 11, fontWeight: FontWeight.w500)),
                 ])),
                 IconButton(
-                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-                  icon: const Icon(Icons.notifications_none_rounded, color: MavoColors.midnight, size: 27),
+                  onPressed: () async {
+                    await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+                    if (mounted) setState(() => _unreadFuture = MavoApi.unreadNotificationCount());
+                  },
+                  tooltip: 'Notifikasi',
+                  icon: FutureBuilder<int>(
+                    future: _unreadFuture,
+                    builder: (context, snapshot) {
+                      final count = snapshot.data ?? 0;
+                      return Stack(clipBehavior: Clip.none, children: [
+                        const Icon(Icons.notifications_none_rounded, color: MavoColors.midnight, size: 27),
+                        if (count > 0) Positioned(right: -7, top: -5, child: Container(
+                          constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(color: MavoColors.coral, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white, width: 1.5)),
+                          child: Text(count > 99 ? '99+' : '$count', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                        )),
+                      ]);
+                    },
+                  ),
                 ),
                 const CircleAvatar(
                   radius: 18,
