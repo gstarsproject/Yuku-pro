@@ -5,6 +5,7 @@ import '../theme/yuku_theme.dart';
 import 'stories_screen.dart';
 import 'story_composer_screen.dart';
 import 'creator_profile_screen.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -45,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text('Connect. Share. Explore.', style: TextStyle(color: MavoColors.muted, fontSize: 11, fontWeight: FontWeight.w500)),
                 ])),
                 IconButton(
-                  onPressed: () {},
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
                   icon: const Icon(Icons.notifications_none_rounded, color: MavoColors.midnight, size: 27),
                 ),
                 const CircleAvatar(
