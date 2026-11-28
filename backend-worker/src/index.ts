@@ -1157,12 +1157,12 @@ if (avatarMedia) {
         await c.query("BEGIN");
         try {
           const found = await c.query(
-            'SELECT s."id",s."providerId",s."mode",s."priceAmount",s."priceUnit",s."durationMinutes",s."currency",p."id" AS "providerProfileId",p."verificationStatus",cr."rateBps",cr."minFee",cr."maxFee" FROM "Service" s JOIN "ProviderProfile" p ON p."id"=s."providerId" JOIN "CommissionRule" cr ON cr."categoryId"=s."categoryId" AND cr."isActive"=TRUE JOIN "User" u ON u."id"=p."userId" WHERE s."id"=$1 AND s."isPublished"=TRUE AND p."verificationStatus"='VERIFIED' AND u."status"='ACTIVE' FOR UPDATE OF s',
+            'SELECT s."id",s."providerId",p."userId" AS "providerUserId",s."mode",s."priceAmount",s."priceUnit",s."durationMinutes",s."currency",p."id" AS "providerProfileId",p."verificationStatus",cr."rateBps",cr."minFee",cr."maxFee" FROM "Service" s JOIN "ProviderProfile" p ON p."id"=s."providerId" JOIN "CommissionRule" cr ON cr."categoryId"=s."categoryId" AND cr."isActive"=TRUE JOIN "User" u ON u."id"=p."userId" WHERE s."id"=$1 AND s."isPublished"=TRUE AND p."verificationStatus"='VERIFIED' AND u."status"='ACTIVE' FOR UPDATE OF s',
             [serviceId],
           );
           const service = found.rows[0];
           if (!service) { await c.query("ROLLBACK"); return json({success:false,message:"Layanan tidak tersedia atau provider belum memenuhi persyaratan."},404); }
-          if (service.providerId === user.id) { await c.query("ROLLBACK"); return json({success:false,message:"Kamu tidak dapat memesan layanan sendiri."},400); }
+          if (service.providerUserId === user.id) { await c.query("ROLLBACK"); return json({success:false,message:"Kamu tidak dapat memesan layanan sendiri."},400); }
           if (service.mode !== "BOTH" && service.mode !== serviceMode) { await c.query("ROLLBACK"); return json({success:false,message:"Mode layanan yang dipilih tidak tersedia."},400); }
           if (service.durationMinutes && durationMinutes !== service.durationMinutes) { await c.query("ROLLBACK"); return json({success:false,message:"Durasi booking harus sesuai durasi layanan."},400); }
           const availability = await c.query(
@@ -1172,7 +1172,7 @@ if (avatarMedia) {
           if (availability.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Provider tidak tersedia pada jadwal tersebut."},409); }
           const overlap = await c.query(
             'SELECT 1 FROM "Booking" WHERE "providerId"=$1 AND "status" IN (\'PENDING_PROVIDER\',\'ACCEPTED\',\'AWAITING_PAYMENT\',\'PAID\',\'IN_PROGRESS\') AND "startsAt"<$3 AND "endsAt">$2 LIMIT 1',
-            [service.providerId,startsAt,endsAt],
+            [service.providerUserId,startsAt,endsAt],
           );
           if (overlap.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Jadwal bertabrakan dengan booking lain."},409); }
           let units = 1;
@@ -1188,7 +1188,7 @@ if (avatarMedia) {
           const id = crypto.randomUUID();
           const created = await c.query(
             'INSERT INTO "Booking" ("id","customerId","providerId","serviceId","status","startsAt","endsAt","durationMinutes","attendeeCount","serviceMode","currency","serviceAmount","platformFee","travelFee","totalAmount","customerNote","createdAt","updatedAt") VALUES ($1,$2,$3,$4,\'PENDING_PROVIDER\',$5,$6,$7,$8,$9,$10,$11,$12,0,$13,$14,NOW(),NOW()) RETURNING "id","status","startsAt","endsAt","durationMinutes","attendeeCount","serviceAmount","platformFee","travelFee","totalAmount","currency"',
-            [id,user.id,service.providerId,service.id,startsAt,endsAt,durationMinutes,attendeeCount,serviceMode,service.currency,serviceAmount,platformFee,totalAmount,customerNote || null],
+            [id,user.id,service.providerUserId,service.id,startsAt,endsAt,durationMinutes,attendeeCount,serviceMode,service.currency,serviceAmount,platformFee,totalAmount,customerNote || null],
           );
           await c.query("COMMIT");
           return json({success:true,message:"Booking berhasil dikirim ke provider. Pembayaran tersedia setelah provider menerima pesanan.",data:created.rows[0]},201);
