@@ -83,7 +83,7 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
       if (!mounted) return;
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pendaftaran provider berhasil. Profil provider sudah aktif.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil provider berhasil dibuat. Unggah dokumen untuk mengajukan verifikasi.')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -318,6 +318,11 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
                     'Unggah 1–3 foto identitas atau portofolio yang jelas. Format JPG, PNG, WEBP maksimal 10 MB per file.',
                     style: const TextStyle(color: MavoColors.muted, fontSize: 12, height: 1.4),
                   ),
+                  if (_verification?['documents'] is List)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Riwayat dokumen: ${(_verification!['documents'] as List).length}', style: const TextStyle(color: MavoColors.muted, fontSize: 11)),
+                    ),
                   if (_provider?['verificationStatus'] != 'VERIFIED' && _provider?['verificationStatus'] != 'PENDING') ...[
                     const SizedBox(height: 10),
                     Text('Dokumen dipilih: ${_verificationKeys.length}/3', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
