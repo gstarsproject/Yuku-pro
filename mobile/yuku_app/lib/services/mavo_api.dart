@@ -331,6 +331,16 @@ class MavoApi {
         .toList();
   }
 
+  static Future<Map<String, dynamic>> bookingAction(String bookingId, String action) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/v1/bookings/$bookingId/action'),
+      headers: await _headers(),
+      body: jsonEncode({'action': action}),
+    ).timeout(const Duration(seconds: 20));
+    final body = await _decode(response);
+    return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
   static Future<List<Map<String, dynamic>>> conversations() async {
     final response = await http.get(Uri.parse('$baseUrl/api/v1/conversations'), headers: await _headers()).timeout(const Duration(seconds: 20));
     final body = await _decode(response);
