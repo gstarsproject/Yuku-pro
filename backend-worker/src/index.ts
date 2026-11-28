@@ -1340,7 +1340,7 @@ if (avatarMedia) {
           else if (action === "REJECT" && booking.status === "PENDING_PROVIDER") nextStatus = "REJECTED";
           else if (action === "START" && booking.status === "PAID" && booking.paymentStatus === "SUCCEEDED") nextStatus = "IN_PROGRESS";
           else if (action === "COMPLETE" && booking.status === "IN_PROGRESS") nextStatus = "COMPLETED";
-          else if (action === "CANCEL" && ["PENDING_PROVIDER","ACCEPTED","AWAITING_PAYMENT"].includes(booking.status) && booking.paymentStatus !== "SUCCEEDED") nextStatus = "CANCELLED";
+          else if (action === "CANCEL" && ["PENDING_PROVIDER","ACCEPTED","AWAITING_PAYMENT"].includes(booking.status) && !["PENDING","SUCCEEDED"].includes(booking.paymentStatus ?? "")) nextStatus = "CANCELLED";
           else {
             await c.query("ROLLBACK");
             return json({success:false,message:"Aksi tidak sesuai dengan status booking saat ini."},409);
