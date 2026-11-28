@@ -476,3 +476,13 @@ model UserBlock {
   @@unique([blockerId, blockedId])
   @@index([blockedId, createdAt])
 }
+
+model PostTag {
+  id         String   @id @default(uuid()) @db.Uuid
+  postId     String   @db.Uuid
+  userId     String   @db.Uuid
+  taggedById String   @db.Uuid
+  createdAt  DateTime @default(now())
+  @@unique([postId, userId])
+  @@index([userId, createdAt])
+}
