@@ -232,6 +232,49 @@ class MavoApi {
     return data['objectKey'] as String;
   }
 
+  static Future<Map<String, dynamic>> providerVerificationStatus() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/provider/verification'), headers: await _headers()).timeout(const Duration(seconds: 15));
+    final body = await _decode(response);
+    return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
+  static Future<Map<String, dynamic>> submitProviderVerification(List<String> documentKeys) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/v1/provider/verification'),
+      headers: await _headers(),
+      body: jsonEncode({'documentKeys': documentKeys}),
+    ).timeout(const Duration(seconds: 25));
+    final body = await _decode(response);
+    return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
+  static Future<String> uploadProviderVerificationDocument(XFile file) async {
+    final bytes = await file.readAsBytes();
+    final contentType = file.mimeType?.toLowerCase() ?? _contentType(file.name.toLowerCase());
+    if (!['image/jpeg', 'image/png', 'image/webp'].contains(contentType)) {
+      throw Exception('Dokumen harus berupa JPG, PNG, atau WEBP.');
+    }
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+      throw Exception('Ukuran dokumen maksimal 10 MB.');
+    }
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/v1/provider/verification/document-upload-url'),
+      headers: await _headers(),
+      body: jsonEncode({'contentType': contentType, 'byteSize': bytes.length}),
+    ).timeout(const Duration(seconds: 20));
+    final body = await _decode(response);
+    final data = Map<String, dynamic>.from(body['data'] as Map);
+    final uploaded = await http.put(
+      Uri.parse(data['uploadUrl'] as String),
+      headers: {'Content-Type': contentType},
+      body: bytes,
+    ).timeout(const Duration(minutes: 2));
+    if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
+      throw Exception('Dokumen gagal diunggah (${uploaded.statusCode}).');
+    }
+    return data['objectKey'] as String;
+  }
+
   static Future<List<Map<String, dynamic>>> categories() async {
     final response = await http.get(
       Uri.parse('$baseUrl/api/v1/categories'),
