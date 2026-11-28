@@ -573,7 +573,7 @@ if (avatarMedia) {
    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("User relations request failed",e); return json({success:false,message:"Daftar pengikut gagal dimuat."},503); }
   }
 
-  const blockMatch = path.match(/^\\/api\\/v1\\/users\\/([0-9a-f-]{36})\\/block$/i);
+  const blockMatch = path.match(/^\/api\/v1\/users\/([0-9a-f-]{36})\/block$/i);
   if (blockMatch && ["POST","DELETE"].includes(request.method)) {
    try {
     return await db(env, async c => {
