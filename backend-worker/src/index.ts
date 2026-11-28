@@ -374,7 +374,7 @@ export default {
   }
   if (path === "/api/v1/auth/change-password" && request.method === "POST") {
    try {
-    const body = await readJson(request);
+    const body = await readRequestBody(request);
     const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
     if (newPassword.length < 10 || newPassword.length > 128 || currentPassword.length > 128 || newPassword === currentPassword)
