@@ -70,6 +70,30 @@ class _BookingsScreenState extends State<BookingsScreen> {
     return "${currency ?? 'IDR'} $digits";
   }
 
+  Future<void> _performAction(String bookingId, String action, String label) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$label booking?'),
+        content: Text('Kamu yakin ingin $label pesanan ini?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Kembali')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(label)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await MavoApi.bookingAction(bookingId, action);
+      if (!mounted) return;
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Booking berhasil: $label.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => SafeArea(
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -180,6 +204,27 @@ class _BookingsScreenState extends State<BookingsScreen> {
                         alignment: Alignment.centerRight,
                         child: Text(_money(item['totalAmount'], item['currency']), style: const TextStyle(fontWeight: FontWeight.w800, color: MavoColors.midnight)),
                       ),
+                      Builder(builder: (context) {
+                        final role = item['viewerRole']?.toString() ?? '';
+                        final payment = Map<String, dynamic>.from(item['payment'] as Map? ?? {});
+                        final paymentStatus = payment['status']?.toString() ?? '';
+                        final actions = <Widget>[];
+                        if (role == 'PROVIDER' && status == 'PENDING_PROVIDER') {
+                          actions.add(TextButton(onPressed: () => _performAction(item['id'].toString(), 'REJECT', 'Tolak'), child: const Text('Tolak')));
+                          actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'ACCEPT', 'Terima'), child: const Text('Terima')));
+                        } else if (role == 'PROVIDER' && status == 'PAID' && paymentStatus == 'SUCCEEDED') {
+                          actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'START', 'Mulai pekerjaan'), child: const Text('Mulai pekerjaan')));
+                        } else if (role == 'PROVIDER' && status == 'IN_PROGRESS') {
+                          actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'COMPLETE', 'Selesaikan'), child: const Text('Selesaikan')));
+                        } else if (role == 'CUSTOMER' && ['PENDING_PROVIDER', 'ACCEPTED', 'AWAITING_PAYMENT'].contains(status) && paymentStatus != 'SUCCEEDED') {
+                          actions.add(TextButton(onPressed: () => _performAction(item['id'].toString(), 'CANCEL', 'Batalkan'), child: const Text('Batalkan booking')));
+                        }
+                        if (actions.isEmpty) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+                        );
+                      }),
                     ]),
                   );
                 },
