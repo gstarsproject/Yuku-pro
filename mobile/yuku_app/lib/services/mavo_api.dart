@@ -380,6 +380,7 @@ class MavoApi {
   static Future<void> logoutAll() async {
     final response = await http.post(Uri.parse('$baseUrl/api/v1/auth/logout-all'), headers: await _headers(), body: jsonEncode({}));
     await _decode(response);
+    await _storage.delete(key: _tokenKey);
   }
 
   static Future<void> logout() async {
