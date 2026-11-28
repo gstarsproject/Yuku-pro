@@ -1273,13 +1273,11 @@ if (avatarMedia) {
         return json({success:false,message:"Payload webhook tidak lengkap."},400);
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-512",encoder.encode(orderId+statusCode+grossAmount+key)));
       const expected = toHex(digest);
-      if (signature.length !== expected.length || !crypto.subtle.timingSafeEqual) {
-        if (signature !== expected) return json({success:false,message:"Signature webhook tidak valid."},401);
-      } else {
-        const a = encoder.encode(signature), b = encoder.encode(expected);
-        let mismatch = 0; for (let i=0;i<a.length;i++) mismatch |= a[i]^b[i];
-        if (mismatch !== 0) return json({success:false,message:"Signature webhook tidak valid."},401);
-      }
+      if (signature.length !== expected.length) return json({success:false,message:"Signature webhook tidak valid."},401);
+      const signatureBytes = encoder.encode(signature), expectedBytes = encoder.encode(expected);
+      let signatureMismatch = 0;
+      for (let i=0;i<signatureBytes.length;i++) signatureMismatch |= signatureBytes[i]^expectedBytes[i];
+      if (signatureMismatch !== 0) return json({success:false,message:"Signature webhook tidak valid."},401);
       const paid = ["settlement","capture"].includes(String(payload.transaction_status));
       const failed = ["deny","cancel","expire"].includes(String(payload.transaction_status));
       return await db(env,async c=>{
