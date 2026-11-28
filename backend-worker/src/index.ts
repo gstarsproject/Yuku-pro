@@ -1157,7 +1157,7 @@ if (avatarMedia) {
         await c.query("BEGIN");
         try {
           const found = await c.query(
-            'SELECT s."id",s."providerId",p."userId" AS "providerUserId",s."mode",s."priceAmount",s."priceUnit",s."durationMinutes",s."currency",p."id" AS "providerProfileId",p."verificationStatus",cr."rateBps",cr."minFee",cr."maxFee" FROM "Service" s JOIN "ProviderProfile" p ON p."id"=s."providerId" JOIN "CommissionRule" cr ON cr."categoryId"=s."categoryId" AND cr."isActive"=TRUE JOIN "User" u ON u."id"=p."userId" WHERE s."id"=$1 AND s."isPublished"=TRUE AND p."verificationStatus"='VERIFIED' AND u."status"='ACTIVE' FOR UPDATE OF s',
+            `SELECT s."id",s."providerId",p."userId" AS "providerUserId",s."mode",s."priceAmount",s."priceUnit",s."durationMinutes",s."currency",p."id" AS "providerProfileId",p."verificationStatus",cr."rateBps",cr."minFee",cr."maxFee" FROM "Service" s JOIN "ProviderProfile" p ON p."id"=s."providerId" JOIN "CommissionRule" cr ON cr."categoryId"=s."categoryId" AND cr."isActive"=TRUE JOIN "User" u ON u."id"=p."userId" WHERE s."id"=$1 AND s."isPublished"=TRUE AND p."verificationStatus"='VERIFIED' AND u."status"='ACTIVE' FOR UPDATE OF s`,
             [serviceId],
           );
           const service = found.rows[0];
@@ -1170,6 +1170,7 @@ if (avatarMedia) {
             [service.providerProfileId,startsAt,endsAt],
           );
           if (availability.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Provider tidak tersedia pada jadwal tersebut."},409); }
+          await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[service.providerUserId]);
           const overlap = await c.query(
             'SELECT 1 FROM "Booking" WHERE "providerId"=$1 AND "status" IN (\'PENDING_PROVIDER\',\'ACCEPTED\',\'AWAITING_PAYMENT\',\'PAID\',\'IN_PROGRESS\') AND "startsAt"<$3 AND "endsAt">$2 LIMIT 1',
             [service.providerUserId,startsAt,endsAt],
