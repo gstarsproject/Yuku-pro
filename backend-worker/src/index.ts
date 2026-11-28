@@ -372,6 +372,42 @@ export default {
     return json({success:true,message:"Sesi telah diakhiri"});
    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Logout failed",e); return json({success:false,message:"Tidak dapat mengakhiri sesi"},503); }
   }
+  if (path === "/api/v1/auth/change-password" && request.method === "POST") {
+   try {
+    const body = await readJson(request);
+    const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
+    const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+    if (newPassword.length < 10 || newPassword.length > 128 || currentPassword.length > 128 || newPassword === currentPassword)
+      return json({success:false,message:"Password baru harus 10–128 karakter dan berbeda dari password lama."},400);
+    return await db(env, async c => {
+      const user = await getSessionUser(c,request);
+      if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+      const stored = await c.query('SELECT "passwordHash" FROM "User" WHERE "id"=$1 LIMIT 1',[user.id]);
+      if (!stored.rows[0] || !(await checkPassword(currentPassword,stored.rows[0].passwordHash)))
+        return json({success:false,message:"Password saat ini tidak sesuai."},401);
+      const hash = await makePasswordHash(newPassword);
+      await c.query('UPDATE "User" SET "passwordHash"=$2,"updatedAt"=NOW() WHERE "id"=$1',[user.id,hash]);
+      const header = request.headers.get("authorization") || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+      if (/^[a-f0-9]{64}$/i.test(token)) {
+        const tokenHash = await sha256(token);
+        await c.query('DELETE FROM "UserSession" WHERE "userId"=$1 AND "tokenHash"<>$2',[user.id,tokenHash]);
+      }
+      return json({success:true,message:"Password berhasil diperbarui. Sesi di perangkat lain telah diakhiri."});
+    });
+   } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Change password failed",e); return json({success:false,message:"Password gagal diperbarui."},503); }
+  }
+  if (path === "/api/v1/auth/logout-all" && request.method === "POST") {
+   try {
+    return await db(env, async c => {
+      const user = await getSessionUser(c,request);
+      if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+      await c.query('DELETE FROM "UserSession" WHERE "userId"=$1',[user.id]);
+      return json({success:true,message:"Semua sesi telah diakhiri. Silakan login kembali."});
+    });
+   } catch(e) { console.error("Logout all failed",e); return json({success:false,message:"Tidak dapat mengakhiri semua sesi."},503); }
+  }
+
   if (path === "/api/v1/auth/me" && request.method === "GET") {
    try {
     return await db(env, async c => {
