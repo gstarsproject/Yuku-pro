@@ -259,7 +259,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
                           actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'START', 'Mulai pekerjaan'), child: const Text('Mulai pekerjaan')));
                         } else if (role == 'PROVIDER' && status == 'IN_PROGRESS') {
                           actions.add(FilledButton(onPressed: () => _performAction(item['id'].toString(), 'COMPLETE', 'Selesaikan'), child: const Text('Selesaikan')));
-                        } else if (role == 'CUSTOMER' && ['PENDING_PROVIDER', 'ACCEPTED', 'AWAITING_PAYMENT'].contains(status) && paymentStatus != 'SUCCEEDED') {
+                        } else if (role == 'CUSTOMER' && ['PENDING_PROVIDER', 'ACCEPTED', 'AWAITING_PAYMENT'].contains(status) && !['PENDING', 'SUCCEEDED'].contains(paymentStatus)) {
                           actions.add(TextButton(onPressed: () => _performAction(item['id'].toString(), 'CANCEL', 'Batalkan'), child: const Text('Batalkan booking')));
                         }
                         if (actions.isEmpty) return const SizedBox.shrink();
