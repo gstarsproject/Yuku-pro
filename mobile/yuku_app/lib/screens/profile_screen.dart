@@ -21,6 +21,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _userId = '';
   Map<String, dynamic> _profile = {};
   List<Map<String, dynamic>> _posts = [];
+  List<Map<String, dynamic>> _taggedPosts = [];
   int _tab = 0;
   final _picker = ImagePicker();
 
@@ -42,6 +43,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (id.isEmpty) throw Exception('ID akun tidak ditemukan.');
       final profile = await MavoApi.profile(id);
       final posts = await MavoApi.posts(authorId: id);
+      List<Map<String, dynamic>> tagged = [];
+      try { tagged = await MavoApi.taggedPosts(id); } catch (_) {}
       String? avatar;
       final mediaId = profile['avatarMediaId']?.toString();
       if (mediaId != null && mediaId.isNotEmpty) {
@@ -51,7 +54,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (raw != null && raw.startsWith('https://')) avatar = raw;
       }
       if (!mounted) return;
-      setState(() { _userId = id; _profile = profile; _posts = posts; _avatarUrl = avatar; _loading = false; _error = null; });
+      setState(() { _userId = id; _profile = profile; _posts = posts; _taggedPosts = tagged; _avatarUrl = avatar; _loading = false; _error = null; });
     } catch (e) {
       if (!mounted) return;
       setState(() { _loading = false; _error = e.toString().replaceFirst('Exception: ', ''); });
@@ -254,6 +257,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
   }
 
+  Widget _taggedPostGrid() {
+    if (_taggedPosts.isEmpty) return const Padding(padding: EdgeInsets.all(34), child: Column(children: [
+      Icon(Icons.person_pin_outlined, size: 40, color: MavoColors.muted),
+      SizedBox(height: 8), Text('Belum ada konten yang menandai kamu.', style: TextStyle(fontSize: 12, color: MavoColors.muted)),
+    ]));
+    return GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: _taggedPosts.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 3, mainAxisSpacing: 3),
+      itemBuilder: (context, index) {
+        final post = _taggedPosts[index];
+        final media = post['media'] is List ? List<Map<String, dynamic>>.from((post['media'] as List).map((e) => Map<String, dynamic>.from(e as Map))) : <Map<String, dynamic>>[];
+        final first = media.isEmpty ? null : media.first;
+        return Container(color: MavoColors.violetSoft, child: first == null
+          ? Center(child: Padding(padding: const EdgeInsets.all(5), child: Text(post['content']?.toString() ?? '', maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10))))
+          : (first['mediaType'] == 'VIDEO' ? const Center(child: Icon(Icons.play_circle_outline, size: 34))
+            : FutureBuilder<String>(future: MavoApi.mediaUrl(first['id'].toString()), builder: (_, snap) => snap.hasData
+              ? Image.network(snap.data!, fit: BoxFit.cover) : const Center(child: CircularProgressIndicator(strokeWidth: 2)))));
+      });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Profil', style: TextStyle(fontWeight: FontWeight.w900)),
@@ -296,11 +318,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       const SizedBox(height: 12),
       if (_tab == 0) _postGrid()
       else if (_tab == 1) _postGrid(videoOnly: true)
-      else const Padding(padding: EdgeInsets.all(34), child: Column(children: [
-        Icon(Icons.person_pin_outlined, size: 40, color: MavoColors.muted),
-        SizedBox(height: 8),
-        Text('Belum ada konten yang menandai kamu.', style: TextStyle(fontSize: 12, color: MavoColors.muted), textAlign: TextAlign.center),
-      ])),
+      else _taggedPostGrid(),
     ])),
   );
 
