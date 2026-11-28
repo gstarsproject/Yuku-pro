@@ -1,5 +1,5 @@
 import { Client } from "pg";
-interface Env { HYPERDRIVE: Hyperdrive; AUTH_IP_LIMITER: RateLimit; AUTH_ID_LIMITER: RateLimit; USER_ACTION_LIMITER: RateLimit; AWS_ACCESS_KEY_ID: string; AWS_SECRET_ACCESS_KEY: string; AWS_ENDPOINT_URL_S3: string; AWS_REGION: string; APP_ENV?: string; ADMIN_BOOTSTRAP_TOKEN?: string; }
+interface Env { HYPERDRIVE: Hyperdrive; AUTH_IP_LIMITER: RateLimit; AUTH_ID_LIMITER: RateLimit; USER_ACTION_LIMITER: RateLimit; AWS_ACCESS_KEY_ID: string; AWS_SECRET_ACCESS_KEY: string; AWS_ENDPOINT_URL_S3: string; AWS_REGION: string; APP_ENV?: string; ADMIN_BOOTSTRAP_TOKEN?: string; MIDTRANS_SERVER_KEY?: string; MIDTRANS_IS_PRODUCTION?: string; }
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Content-Type": "application/json; charset=utf-8" };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
 // Preview auth throttling: approximate IP and per-identifier limits; production remains unchanged.
@@ -1199,6 +1199,118 @@ if (avatarMedia) {
       if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status);
       console.error("Booking create failed",e);
       return json({success:false,message:"Booking gagal dibuat."},503);
+    }
+  }
+
+  if (path === "/api/v1/payments/checkout" && request.method === "POST") {
+    try {
+      const body = await readRequestBody(request);
+      const bookingId = typeof body.bookingId === "string" ? body.bookingId : "";
+      if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return json({success:false,message:"ID booking tidak valid."},400);
+      if (!env.MIDTRANS_SERVER_KEY) return json({success:false,message:"Pembayaran belum dikonfigurasi di server Preview."},503);
+      const limitedKey = env.MIDTRANS_SERVER_KEY;
+      const base = env.MIDTRANS_IS_PRODUCTION === "true" ? "https://api.midtrans.com" : "https://api.sandbox.midtrans.com";
+      return await db(env, async c => {
+        const user = await getSessionUser(c,request);
+        if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+        if (user.role !== "CUSTOMER") return json({success:false,message:"Hanya pelanggan yang dapat membayar booking."},403);
+        const limited = await userActionRateLimit(env,user.id,"payment-checkout"); if (limited) return limited;
+        await c.query("BEGIN");
+        try {
+          const result = await c.query(
+            'SELECT b."id",b."totalAmount",b."currency",b."status",pr."displayName",u."email",u."phone" FROM "Booking" b JOIN "User" u ON u."id"=b."customerId" LEFT JOIN "Profile" pr ON pr."userId"=u."id" WHERE b."id"=$1 AND b."customerId"=$2 FOR UPDATE OF b',
+            [bookingId,user.id],
+          );
+          const booking = result.rows[0];
+          if (!booking) { await c.query("ROLLBACK"); return json({success:false,message:"Booking tidak ditemukan."},404); }
+          if (booking.status !== "AWAITING_PAYMENT") { await c.query("ROLLBACK"); return json({success:false,message:"Booking belum siap dibayar atau sudah diproses."},409); }
+          const existing = await c.query('SELECT "status" FROM "Payment" WHERE "bookingId"=$1 LIMIT 1',[bookingId]);
+          if (existing.rows[0]?.status === "SUCCEEDED") { await c.query("ROLLBACK"); return json({success:false,message:"Pembayaran booking ini sudah berhasil."},409); }
+          const orderId = "MAVO-"+booking.id;
+          const auth = btoa(limitedKey+":");
+          const response = await fetch(base+"/v2/charge",{
+            method:"POST",
+            headers:{"Authorization":"Basic "+auth,"Content-Type":"application/json","Accept":"application/json"},
+            body:JSON.stringify({
+              payment_type:"bank_transfer",
+              transaction_details:{order_id:orderId,gross_amount:Number(booking.totalAmount)},
+              customer_details:{first_name:booking.displayName||"MAVO Customer",email:booking.email||undefined,phone:booking.phone||undefined},
+              bank_transfer:{bank:"bca"},
+            }),
+          });
+          const gateway = await response.json() as Record<string,any>;
+          if (!response.ok || gateway.status_code && !["200","201"].includes(String(gateway.status_code))) {
+            await c.query("ROLLBACK");
+            console.error("Midtrans charge rejected",gateway.status_code,gateway.status_message);
+            return json({success:false,message:"Midtrans belum dapat membuat instruksi pembayaran. Coba lagi."},502);
+          }
+          const saved = await c.query(
+            'INSERT INTO "Payment" ("id","bookingId","gateway","gatewayReference","amount","currency","status","createdAt") VALUES ($1,$2,\'MIDTRANS\',$3,$4,$5,\'PENDING\',NOW()) ON CONFLICT ("bookingId") DO UPDATE SET "gateway"=\'MIDTRANS\',"gatewayReference"=EXCLUDED."gatewayReference","amount"=EXCLUDED."amount","currency"=EXCLUDED."currency","status"=\'PENDING\' WHERE "Payment"."status" <> \'SUCCEEDED\' RETURNING "id"',
+            [crypto.randomUUID(),booking.id,orderId,Number(booking.totalAmount),booking.currency||"IDR"],
+          );
+          if (!saved.rows[0]) { await c.query("ROLLBACK"); return json({success:false,message:"Pembayaran sudah diproses."},409); }
+          await c.query("COMMIT");
+          return json({success:true,message:"Instruksi pembayaran berhasil dibuat.",data:{orderId,gateway:"MIDTRANS",transaction:gateway}},201);
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) {
+      if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status);
+      console.error("Payment checkout failed",e);
+      return json({success:false,message:"Checkout pembayaran gagal diproses."},503);
+    }
+  }
+
+  if (path === "/api/v1/payments/midtrans/webhook" && request.method === "POST") {
+    try {
+      const payload = await readRequestBody(request);
+      const key = env.MIDTRANS_SERVER_KEY;
+      if (!key) return json({success:false,message:"Webhook belum dikonfigurasi."},503);
+      const orderId = typeof payload.order_id === "string" ? payload.order_id : "";
+      const statusCode = typeof payload.status_code === "string" ? payload.status_code : String(payload.status_code ?? "");
+      const grossAmount = typeof payload.gross_amount === "string" ? payload.gross_amount : String(payload.gross_amount ?? "");
+      const signature = typeof payload.signature_key === "string" ? payload.signature_key.toLowerCase() : "";
+      if (!orderId.startsWith("MAVO-") || !payload.transaction_status || !payload.transaction_id || !signature)
+        return json({success:false,message:"Payload webhook tidak lengkap."},400);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-512",encoder.encode(orderId+statusCode+grossAmount+key)));
+      const expected = toHex(digest);
+      if (signature.length !== expected.length || !crypto.subtle.timingSafeEqual) {
+        if (signature !== expected) return json({success:false,message:"Signature webhook tidak valid."},401);
+      } else {
+        const a = encoder.encode(signature), b = encoder.encode(expected);
+        let mismatch = 0; for (let i=0;i<a.length;i++) mismatch |= a[i]^b[i];
+        if (mismatch !== 0) return json({success:false,message:"Signature webhook tidak valid."},401);
+      }
+      const paid = ["settlement","capture"].includes(String(payload.transaction_status));
+      const failed = ["deny","cancel","expire"].includes(String(payload.transaction_status));
+      return await db(env,async c=>{
+        await c.query("BEGIN");
+        try {
+          const eventKey = orderId+":"+String(payload.transaction_status)+":"+String(payload.transaction_id);
+          const inserted = await c.query(
+            'INSERT INTO "PaymentWebhookEvent" ("id","gateway","eventKey","gatewayOrderId","eventType","payload","createdAt") VALUES ($1,\'MIDTRANS\',$2,$3,$4,$5::jsonb,NOW()) ON CONFLICT ("eventKey") DO NOTHING RETURNING "id"',
+            [crypto.randomUUID(),eventKey,orderId,String(payload.transaction_status),JSON.stringify(payload)],
+          );
+          if (!inserted.rows[0]) { await c.query("COMMIT"); return json({success:true,received:true,duplicate:true}); }
+          const paymentResult = await c.query('SELECT p."id",p."amount",p."bookingId" FROM "Payment" p WHERE p."gatewayReference"=$1 FOR UPDATE',[orderId]);
+          const payment = paymentResult.rows[0];
+          if (!payment) { await c.query("ROLLBACK"); return json({success:false,message:"Pembayaran untuk order ini tidak ditemukan."},404); }
+          const notifiedAmount = Number(grossAmount);
+          if (!Number.isFinite(notifiedAmount) || Math.round(notifiedAmount)!==Number(payment.amount)) {
+            await c.query("ROLLBACK"); return json({success:false,message:"Nominal webhook tidak sesuai dengan tagihan."},400);
+          }
+          const paymentStatus = paid ? "SUCCEEDED" : failed ? (String(payload.transaction_status)==="expire"?"EXPIRED":"FAILED") : "PENDING";
+          await c.query('UPDATE "Payment" SET "status"=$1,"paidAt"=$2 WHERE "id"=$3',[paymentStatus,paid?new Date():null,payment.id]);
+          if (paid) await c.query('UPDATE "Booking" SET "status"=\'PAID\',"updatedAt"=NOW() WHERE "id"=$1 AND "status"=\'AWAITING_PAYMENT\'',[payment.bookingId]);
+          else if (failed) await c.query('UPDATE "Booking" SET "status"=\'AWAITING_PAYMENT\',"updatedAt"=NOW() WHERE "id"=$1 AND "status" NOT IN (\'CANCELLED\',\'REJECTED\',\'COMPLETED\')',[payment.bookingId]);
+          await c.query('UPDATE "PaymentWebhookEvent" SET "processedAt"=NOW() WHERE "eventKey"=$1',[eventKey]);
+          await c.query("COMMIT");
+          return json({success:true,received:true});
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) {
+      if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status);
+      console.error("Midtrans webhook failed",e);
+      return json({success:false,message:"Webhook pembayaran gagal diproses."},503);
     }
   }
 
