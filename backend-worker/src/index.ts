@@ -1028,6 +1028,54 @@ if (avatarMedia) {
     } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("Provider service publish failed",e); return json({success:false,message:"Status layanan gagal diperbarui."},503); }
   }
 
+  const bookingActionMatch = path.match(/^\\/api\\/v1\\/bookings\\/([0-9a-f-]{36})\\/action$/i);
+  if (bookingActionMatch && request.method === "POST") {
+    try {
+      return await db(env, async c => {
+        const user = await getSessionUser(c, request);
+        if (!user) return json({success:false,message:"Sesi tidak valid. Silakan login kembali."},401);
+        if (!["CUSTOMER","PROVIDER"].includes(user.role)) return json({success:false,message:"Akses tidak diizinkan."},403);
+        const body = await readRequestBody(request);
+        const action = typeof body.action === "string" ? body.action.toUpperCase() : "";
+        const allowed = user.role === "PROVIDER"
+          ? ["ACCEPT","REJECT","START","COMPLETE"]
+          : ["CANCEL"];
+        if (!allowed.includes(action)) return json({success:false,message:"Aksi booking tidak diizinkan untuk akun ini."},403);
+        await c.query("BEGIN");
+        try {
+          const bookingResult = await c.query(
+            'SELECT b."id",b."status",b."providerId",b."customerId",pay."status" AS "paymentStatus" FROM "Booking" b LEFT JOIN "Payment" pay ON pay."bookingId"=b."id" WHERE b."id"=$1 FOR UPDATE OF b',
+            [bookingActionMatch[1]],
+          );
+          const booking = bookingResult.rows[0];
+          if (!booking) { await c.query("ROLLBACK"); return json({success:false,message:"Booking tidak ditemukan."},404); }
+          if (user.role === "PROVIDER" && booking.providerId !== user.id) { await c.query("ROLLBACK"); return json({success:false,message:"Booking ini bukan milik provider."},403); }
+          if (user.role === "CUSTOMER" && booking.customerId !== user.id) { await c.query("ROLLBACK"); return json({success:false,message:"Booking ini bukan milik akunmu."},403); }
+          let nextStatus = "";
+          if (action === "ACCEPT" && booking.status === "PENDING_PROVIDER") nextStatus = "AWAITING_PAYMENT";
+          else if (action === "REJECT" && booking.status === "PENDING_PROVIDER") nextStatus = "REJECTED";
+          else if (action === "START" && booking.status === "PAID" && booking.paymentStatus === "SUCCEEDED") nextStatus = "IN_PROGRESS";
+          else if (action === "COMPLETE" && booking.status === "IN_PROGRESS") nextStatus = "COMPLETED";
+          else if (action === "CANCEL" && ["PENDING_PROVIDER","ACCEPTED","AWAITING_PAYMENT"].includes(booking.status) && booking.paymentStatus !== "SUCCEEDED") nextStatus = "CANCELLED";
+          else {
+            await c.query("ROLLBACK");
+            return json({success:false,message:"Aksi tidak sesuai dengan status booking saat ini."},409);
+          }
+          const updated = await c.query(
+            'UPDATE "Booking" SET "status"=$1,"updatedAt"=NOW() WHERE "id"=$2 RETURNING "id","status","updatedAt"',
+            [nextStatus,booking.id],
+          );
+          await c.query("COMMIT");
+          return json({success:true,message:"Status booking berhasil diperbarui.",data:updated.rows[0]});
+        } catch(e) { await c.query("ROLLBACK"); throw e; }
+      });
+    } catch(e) {
+      if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status);
+      console.error("Booking action failed",e);
+      return json({success:false,message:"Aksi booking gagal diproses."},503);
+    }
+  }
+
   if (request.method !== "GET") return json({ success: false, message: "Method not allowed" }, 405);
   if (path === "/" || path === "/health" || path === "/api/health") return json({ success: true, service: "MAVO-api-worker", status: "ok" });
   if (path === "/health/db" || path === "/api/health/db") {
