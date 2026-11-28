@@ -54,8 +54,11 @@ class MavoApi {
     return Map<String, dynamic>.from(body['data'] as Map);
   }
 
-  static Future<List<Map<String, dynamic>>> posts({bool followingOnly = false}) async {
-    final uri = Uri.parse('$baseUrl/api/v1/posts').replace(queryParameters: followingOnly ? {'following': 'true'} : null);
+  static Future<List<Map<String, dynamic>>> posts({bool followingOnly = false, String? authorId}) async {
+    final query = <String, String>{};
+    if (followingOnly) query['following'] = 'true';
+    if (authorId != null && authorId.isNotEmpty) query['authorId'] = authorId;
+    final uri = Uri.parse('$baseUrl/api/v1/posts').replace(queryParameters: query.isEmpty ? null : query);
     final response = await http.get(uri, headers: await _headers())
       .timeout(const Duration(seconds: 20));
     final body = await _decode(response);
@@ -116,13 +119,36 @@ class MavoApi {
   static Future<Map<String, dynamic>> updateProfile({
     required String displayName,
     required String bio,
+    String? city,
+    String? province,
+    Map<String, dynamic>? avatarMedia,
   }) async {
+    final payload = <String, dynamic>{'displayName': displayName.trim(), 'bio': bio.trim()};
+    if (city != null) payload['city'] = city.trim();
+    if (province != null) payload['province'] = province.trim();
+    if (avatarMedia != null) payload['avatarMedia'] = avatarMedia;
     final response = await http.patch(Uri.parse('$baseUrl/api/v1/profile'),
       headers: await _headers(),
-      body: jsonEncode({'displayName': displayName.trim(), 'bio': bio.trim()}))
+      body: jsonEncode(payload))
       .timeout(const Duration(seconds: 20));
     final body = await _decode(response);
     return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
+  static Future<Map<String, dynamic>> uploadProfileAvatar(XFile file) async {
+    final media = await _uploadMedia(file);
+    if (media['mediaType'] != 'IMAGE') throw Exception('Foto profil harus berupa gambar.');
+    return media;
+  }
+
+  static Future<List<Map<String, dynamic>>> userRelations(String userId, {String type = 'followers'}) async {
+    final uri = Uri.parse('$baseUrl/api/v1/users/$userId/relations')
+        .replace(queryParameters: {'type': type});
+    final response = await http.get(uri, headers: await _headers())
+        .timeout(const Duration(seconds: 20));
+    final body = await _decode(response);
+    return (body['data'] as List<dynamic>)
+        .map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   static Future<Map<String, dynamic>?> creatorVerificationStatus() async {
