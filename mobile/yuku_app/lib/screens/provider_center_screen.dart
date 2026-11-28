@@ -45,7 +45,7 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
       if (!mounted) return;
       setState(() {
         _provider = data;
-        _services = results[0];
+        _services = results[0] as List<Map<String, dynamic>>;
         _categories = results[1] as List<Map<String, dynamic>>;
         _verification = results[2] as Map<String, dynamic>;
         _isProvider = true;
