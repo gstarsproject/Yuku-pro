@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/mavo_api.dart';
 import '../theme/yuku_theme.dart';
 
@@ -19,6 +20,10 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
   Map<String, dynamic>? _provider;
   List<Map<String, dynamic>> _services = [];
   List<Map<String, dynamic>> _categories = [];
+  Map<String, dynamic>? _verification;
+  final List<String> _verificationKeys = [];
+  bool _uploadingVerification = false;
+  bool _submittingVerification = false;
   bool _isProvider = false;
 
   @override
@@ -36,12 +41,13 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final data = await MavoApi.providerMe();
-      final results = await Future.wait([MavoApi.providerServices(), MavoApi.categories()]);
+      final results = await Future.wait([MavoApi.providerServices(), MavoApi.categories(), MavoApi.providerVerificationStatus()]);
       if (!mounted) return;
       setState(() {
         _provider = data;
         _services = results[0];
-        _categories = results[1];
+        _categories = results[1] as List<Map<String, dynamic>>;
+        _verification = results[2] as Map<String, dynamic>;
         _isProvider = true;
         _loading = false;
       });
@@ -82,6 +88,39 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
+  Future<void> _pickVerificationDocument() async {
+    if (_verificationKeys.length >= 3 || _uploadingVerification) return;
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (file == null || !mounted) return;
+    setState(() => _uploadingVerification = true);
+    try {
+      final key = await MavoApi.uploadProviderVerificationDocument(file);
+      if (!mounted) return;
+      setState(() => _verificationKeys.add(key));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dokumen berhasil diunggah.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _uploadingVerification = false);
+    }
+  }
+
+  Future<void> _submitVerification() async {
+    if (_verificationKeys.isEmpty || _submittingVerification) return;
+    setState(() => _submittingVerification = true);
+    try {
+      await MavoApi.submitProviderVerification(List<String>.from(_verificationKeys));
+      if (!mounted) return;
+      setState(() => _verificationKeys.clear());
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dokumen terkirim. Tunggu pemeriksaan admin.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _submittingVerification = false);
     }
   }
 
@@ -263,6 +302,39 @@ class _ProviderCenterScreenState extends State<ProviderCenterScreen> {
                   Text(_provider?['headline']?.toString() ?? '', style: const TextStyle(color: MavoColors.muted)),
                   const SizedBox(height: 12),
                   Text('Total layanan: ${_services.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFEAE8F2))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Verifikasi provider', style: TextStyle(fontWeight: FontWeight.w800, color: MavoColors.midnight)),
+                  const SizedBox(height: 6),
+                  Text(
+                    _provider?['verificationStatus'] == 'VERIFIED' ? 'Identitas provider sudah terverifikasi.' :
+                    _provider?['verificationStatus'] == 'PENDING' ? 'Dokumen sedang diperiksa admin.' :
+                    _provider?['verificationStatus'] == 'REJECTED' ? 'Pengajuan sebelumnya perlu diperbaiki. Unggah dokumen baru untuk mengajukan ulang.' :
+                    'Unggah 1–3 foto identitas atau portofolio yang jelas. Format JPG, PNG, WEBP maksimal 10 MB per file.',
+                    style: const TextStyle(color: MavoColors.muted, fontSize: 12, height: 1.4),
+                  ),
+                  if (_provider?['verificationStatus'] != 'VERIFIED' && _provider?['verificationStatus'] != 'PENDING') ...[
+                    const SizedBox(height: 10),
+                    Text('Dokumen dipilih: ${_verificationKeys.length}/3', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      OutlinedButton.icon(
+                        onPressed: _uploadingVerification || _verificationKeys.length >= 3 ? null : _pickVerificationDocument,
+                        icon: _uploadingVerification ? const SizedBox(width: 16,height: 16,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(_uploadingVerification ? 'Mengunggah...' : 'Pilih dokumen'),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: FilledButton(
+                        onPressed: _verificationKeys.isEmpty || _submittingVerification ? null : _submitVerification,
+                        child: _submittingVerification ? const SizedBox(width: 16,height: 16,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Text('Kirim verifikasi'),
+                      )),
+                    ]),
+                  ],
                 ]),
               ),
               const SizedBox(height: 18),
