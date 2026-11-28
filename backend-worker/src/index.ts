@@ -751,7 +751,7 @@ if (avatarMedia) {
       const limited = await userActionRateLimit(env, user.id, "user-search"); if (limited) return limited;
       const query = (url.searchParams.get("q") || "").trim();
       if (query.length < 2 || query.length > 60) return json({success:true,count:0,data:[]});
-      const result = await c.query('SELECT u."id",p."displayName",p."avatarUrl" FROM "User" u JOIN "Profile" p ON p."userId"=u."id" WHERE u."status"=\'ACTIVE\' AND u."role"<>\'ADMIN\' AND u."id"<>$1 AND p."displayName" ILIKE $2 ORDER BY p."displayName" ASC LIMIT 20',[user.id,'%' + query + '%']);
+      const result = await c.query(`SELECT u."id",p."displayName",p."username",p."avatarUrl" FROM "User" u JOIN "Profile" p ON p."userId"=u."id" WHERE u."status"='ACTIVE' AND u."role"<>'ADMIN' AND u."id"<>$1 AND (p."displayName" ILIKE $2 OR COALESCE(p."username",'') ILIKE $2) AND NOT EXISTS(SELECT 1 FROM "UserBlock" b WHERE (b."blockerId"=$1 AND b."blockedId"=u."id") OR (b."blockedId"=$1 AND b."blockerId"=u."id")) ORDER BY p."displayName" ASC LIMIT 20`,[user.id,'%' + query + '%']);
       return json({success:true,count:result.rowCount,data:result.rows});
     });
    } catch(e) { if (e instanceof RequestBodyError) return json({success:false,message:e.message},e.status); console.error("User search failed",e); return json({success:false,message:"Pencarian pengguna gagal."},503); }
