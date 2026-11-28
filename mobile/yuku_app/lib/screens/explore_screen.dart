@@ -16,10 +16,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String? _error;
   List<Map<String, dynamic>> _people = [];
   List<Map<String, dynamic>> _services = [];
+  List<Map<String, dynamic>> _categories = [];
+  String _category = '';
   final Set<String> _following = {};
 
   @override
-  void initState() { super.initState(); }
+  void initState() { super.initState(); _loadCategories(); }
+
+  Future<void> _loadCategories() async {
+    try {
+      final rows = await YukuApi.categories();
+      if (mounted) setState(() => _categories = rows);
+    } catch (_) { /* Keep discovery usable even if category loading is temporarily unavailable. */ }
+  }
   @override
   void dispose() { _search.dispose(); super.dispose(); }
 
@@ -36,7 +45,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         if (!mounted) return;
         setState(() { _people = rows; _services = []; _loading = false; });
       } else {
-        final rows = await YukuApi.services(query: query, pillar: _pillar);
+        final rows = await YukuApi.services(query: query, pillar: _pillar, category: _category);
         if (!mounted) return;
         setState(() { _services = rows; _people = []; _loading = false; });
       }
@@ -81,6 +90,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
         prefixIcon:const Icon(Icons.search,color:MavoColors.violet),
         suffixIcon:IconButton(onPressed:_loading?null:_searchNow,icon:const Icon(Icons.arrow_forward_rounded)),
       )),
+      if (_pillar != 'FRIEND' && _categories.any((c) => c['pillar'] == _pillar)) ...[
+        const SizedBox(height:10),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          ChoiceChip(label:const Text('Semua'),selected:_category.isEmpty,showCheckmark:false,onSelected:(_){setState(()=>_category='');if(_search.text.trim().length>=2)_searchNow();}),
+          ..._categories.where((c)=>c['pillar']==_pillar).map((c)=>Padding(padding:const EdgeInsets.only(left:7),child:ChoiceChip(
+            label:Text(c['name']?.toString()??'Kategori'),selected:_category==c['slug'],showCheckmark:false,
+            onSelected:(_){setState(()=>_category=_category==c['slug']?'':c['slug']);if(_search.text.trim().length>=2)_searchNow();},
+          ))),
+        ])),
+      ],
     ])),
     Expanded(child:_loading?const Center(child:CircularProgressIndicator()):_error!=null
       ?_message(_error!,_searchNow)
