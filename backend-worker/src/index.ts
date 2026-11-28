@@ -1097,7 +1097,7 @@ if (avatarMedia) {
       const result = await c.query(
         `SELECT b."id",b."status",b."startsAt",b."endsAt",b."durationMinutes",b."attendeeCount",
           b."serviceMode",b."currency",b."serviceAmount",b."platformFee",b."travelFee",b."totalAmount",
-          b."customerNote",b."createdAt",b."updatedAt",
+          b."customerNote",b."createdAt",b."updatedAt",$2 AS "viewerRole",
           json_build_object('id',s."id",'title',s."title",'mode',s."mode",'priceUnit',s."priceUnit") AS "service",
           json_build_object('id',other."id",'profile',json_build_object('displayName',pr."displayName",'avatarUrl',pr."avatarUrl")) AS "otherParty",
           CASE WHEN pay."id" IS NULL THEN NULL ELSE json_build_object('status',pay."status",'amount',pay."amount",'currency',pay."currency') END AS "payment"
@@ -1108,7 +1108,7 @@ if (avatarMedia) {
          LEFT JOIN "Payment" pay ON pay."bookingId"=b."id"
          WHERE b."${user.role === "PROVIDER" ? "providerId" : "customerId"}"=$1
          ORDER BY b."createdAt" DESC LIMIT 100`,
-        [user.id],
+        [user.id,user.role],
       );
       return json({success:true,count:result.rowCount,data:result.rows});
     });
