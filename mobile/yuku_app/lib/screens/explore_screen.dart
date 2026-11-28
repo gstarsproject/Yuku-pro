@@ -161,6 +161,69 @@ class _ExploreScreenState extends State<ExploreScreen> {
 class _ServiceCard extends StatelessWidget {
  final Map<String,dynamic> item;
  const _ServiceCard({required this.item});
+ Future<void> _book(BuildContext context) async {
+  final supportedMode = item['mode']?.toString() ?? 'BOTH';
+  String selectedMode = supportedMode == 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
+  final note = TextEditingController();
+  final duration = int.tryParse(item['durationMinutes']?.toString() ?? '') ?? 60;
+  DateTime selectedDate = DateTime.now().add(const Duration(days: 1));
+  TimeOfDay selectedTime = const TimeOfDay(hour: 10, minute: 0);
+  final accepted = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+      title: const Text('Ajukan booking'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(item['title']?.toString() ?? 'Layanan', style: const TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final picked = await showDatePicker(context: context, initialDate: selectedDate, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+            if (picked != null) setDialogState(() => selectedDate = picked);
+          },
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text('${selectedDate.day.toString().padLeft(2,'0')}/${selectedDate.month.toString().padLeft(2,'0')}/${selectedDate.year}'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final picked = await showTimePicker(context: context, initialTime: selectedTime);
+            if (picked != null) setDialogState(() => selectedTime = picked);
+          },
+          icon: const Icon(Icons.schedule),
+          label: Text(selectedTime.format(context)),
+        ),
+        if (supportedMode == 'BOTH')
+          DropdownButtonFormField<String>(
+            value: selectedMode,
+            decoration: const InputDecoration(labelText: 'Mode layanan'),
+            items: const [DropdownMenuItem(value: 'ONLINE', child: Text('Online')), DropdownMenuItem(value: 'OFFLINE', child: Text('Offline'))],
+            onChanged: (value) { if (value != null) setDialogState(() => selectedMode = value); },
+          ),
+        const SizedBox(height: 8),
+        Text('Durasi: $duration menit', style: const TextStyle(color: MavoColors.muted, fontSize: 12)),
+        TextField(controller: note, maxLength: 500, maxLines: 2, decoration: const InputDecoration(labelText: 'Catatan untuk provider (opsional)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Kembali')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kirim booking')),
+      ],
+    )),
+  );
+  if (accepted != true || !context.mounted) { note.dispose(); return; }
+  final startsAt = DateTime(selectedDate.year, selectedDate.month, selectedDate.day, selectedTime.hour, selectedTime.minute);
+  try {
+    await MavoApi.createBooking(
+      serviceId: item['id'].toString(),
+      startsAt: startsAt,
+      durationMinutes: duration,
+      serviceMode: selectedMode,
+      customerNote: note.text,
+    );
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Booking terkirim. Pantau status di menu Booking.')));
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+  } finally { note.dispose(); }
+ }
+
  @override
  Widget build(BuildContext context){
   final price=item['priceAmount']??0;final verified=item['verificationStatus']=='VERIFIED';
@@ -170,6 +233,7 @@ class _ServiceCard extends StatelessWidget {
    Row(children:[CircleAvatar(backgroundColor:MavoColors.violetSoft,child:Text((item['providerName']??'M').toString().characters.first.toUpperCase(),style:const TextStyle(color:MavoColors.violet,fontWeight:FontWeight.bold))),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item['providerName']??'MAVO Provider',style:const TextStyle(fontWeight:FontWeight.bold)),Text(item['categoryName']??'Layanan',style:const TextStyle(fontSize:12,color:MavoColors.muted))])),if(verified)const Icon(Icons.verified,color:MavoColors.violet,size:19)]),
    const SizedBox(height:14),Text(item['title']??'Layanan',style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),const SizedBox(height:5),Text(item['description']??'',maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:MavoColors.muted)),
    const SizedBox(height:12),Row(children:[Expanded(child:Text('${item['city']??'Online'} · ${item['mode']??'BOTH'}',style:const TextStyle(fontSize:12,color:MavoColors.muted))),Text('Rp $formatted',style:const TextStyle(color:MavoColors.violet,fontWeight:FontWeight.w800))]),
+   const SizedBox(height:12),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>_book(context),icon:const Icon(Icons.calendar_month_outlined),label:const Text('Ajukan booking'))),
   ]));
  }
 }
