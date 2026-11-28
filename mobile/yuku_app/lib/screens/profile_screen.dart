@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import '../theme/yuku_theme.dart';
 import '../services/mavo_api.dart';
 import 'creator_verification_screen.dart';
@@ -62,6 +63,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bio = TextEditingController(text: _bio);
     final city = TextEditingController(text: (_profile['city'] ?? '').toString());
     final province = TextEditingController(text: (_profile['province'] ?? '').toString());
+    final username = TextEditingController(text: (_profile['username'] ?? '').toString());
     XFile? selectedAvatar;
     final saved = await showDialog<bool>(
       context: context,
@@ -84,6 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextField(controller: bio, maxLength: 1000, maxLines: 3, decoration: const InputDecoration(labelText: 'Bio')),
           TextField(controller: city, maxLength: 100, decoration: const InputDecoration(labelText: 'Kota')),
           TextField(controller: province, maxLength: 100, decoration: const InputDecoration(labelText: 'Provinsi')),
+          TextField(controller: username, maxLength: 24, decoration: const InputDecoration(labelText: 'Username', prefixText: '@', helperText: '3–24 karakter: huruf kecil, angka, garis bawah')),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
@@ -97,7 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         Map<String, dynamic>? avatarMedia;
         if (selectedAvatar != null) avatarMedia = await MavoApi.uploadProfileAvatar(selectedAvatar!);
         final updated = await MavoApi.updateProfile(
-          displayName: name.text, bio: bio.text, city: city.text, province: province.text, avatarMedia: avatarMedia);
+          displayName: name.text, bio: bio.text, city: city.text, province: province.text, avatarMedia: avatarMedia, username: username.text);
         if (!mounted) return;
         setState(() { _profile = {..._profile, ...updated}; _saving = false; });
         await _loadProfile();
@@ -106,7 +109,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (mounted) { setState(() => _saving = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
       }
     }
-    name.dispose(); bio.dispose(); city.dispose(); province.dispose();
+    name.dispose(); bio.dispose(); city.dispose(); province.dispose(); username.dispose();
   }
 
   Future<void> _showRelations(String type) async {
@@ -129,6 +132,85 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal memuat daftar: $e')));
     }
+  }
+
+  Future<void> _shareProfile() async {
+    final username = (_profile['username'] ?? '').toString();
+    final label = username.isNotEmpty ? '@$username' : _name;
+    await Share.share('Temukan saya di MAVO: $label\nID profil: $_userId');
+  }
+
+  Future<void> _openBlockedUsers() async {
+    try {
+      final users = await MavoApi.blockedUsers();
+      if (!mounted) return;
+      await showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (ctx) => SafeArea(child: SizedBox(height: 480, child: Column(children: [
+          const Padding(padding: EdgeInsets.all(16), child: Text('Akun yang diblokir', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          Expanded(child: users.isEmpty ? const Center(child: Text('Belum ada akun yang diblokir.')) :
+            ListView.builder(itemCount: users.length, itemBuilder: (_, i) {
+              final user = users[i];
+              return ListTile(title: Text(user['displayName']?.toString() ?? 'Pengguna'),
+                subtitle: Text(user['username'] == null ? 'Akun MAVO' : '@${user['username']}'),
+                trailing: TextButton(onPressed: () async {
+                  await MavoApi.unblockUser(user['id'].toString());
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) _openBlockedUsers();
+                }, child: const Text('Buka blokir')));
+            })),
+        ]))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal memuat daftar blokir: $e')));
+    }
+  }
+
+  Future<void> _openStoryArchive() async {
+    try {
+      final stories = await MavoApi.storyArchive();
+      if (!mounted) return;
+      await showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (ctx) => SafeArea(child: SizedBox(height: 500, child: Column(children: [
+          const Padding(padding: EdgeInsets.all(16), child: Text('Arsip Stories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          Expanded(child: stories.isEmpty ? const Center(child: Text('Belum ada story di arsip.')) :
+            ListView.builder(itemCount: stories.length, itemBuilder: (_, i) {
+              final story = stories[i];
+              return ListTile(leading: const CircleAvatar(child: Icon(Icons.auto_stories_outlined)),
+                title: Text(story['content']?.toString().isNotEmpty == true ? story['content'].toString() : 'Story dengan media'),
+                subtitle: Text('Dibuat: ${story['createdAt'] ?? '-'}'));
+            })),
+        ]))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Arsip story gagal dimuat: $e')));
+    }
+  }
+
+  Future<void> _openProfileSettings() async {
+    bool isPrivate = _profile['isPrivate'] == true;
+    await showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) => SafeArea(
+        child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Align(alignment: Alignment.centerLeft, child: Text('Pengaturan profil & akun', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
+          SwitchListTile(contentPadding: EdgeInsets.zero, value: isPrivate, title: const Text('Akun privat'),
+            subtitle: const Text('Hanya pengikut yang dapat melihat postingan akun privat.'),
+            onChanged: (value) async {
+              try {
+                await MavoApi.updateProfile(displayName: _name, bio: _bio, isPrivate: value);
+                setSheetState(() => isPrivate = value);
+                if (mounted) setState(() => _profile = {..._profile, 'isPrivate': value});
+              } catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal mengubah privasi: $e')));
+              }
+            }),
+          ListTile(leading: const Icon(Icons.block_outlined), title: const Text('Akun yang diblokir'), onTap: () { Navigator.pop(sheetContext); _openBlockedUsers(); }),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Arsip Stories'), onTap: () { Navigator.pop(sheetContext); _openStoryArchive(); }),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar dari akun'), onTap: () async {
+            final confirm = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+              title: const Text('Keluar dari MAVO?'), content: const Text('Kamu perlu login kembali untuk menggunakan akun ini.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Keluar'))]));
+            if (confirm == true) { await MavoApi.logout(); if (mounted) Navigator.of(context).popUntil((route) => route.isFirst); }
+          }),
+        ])),
+      )));
   }
 
   Future<void> _openCreatorVerification() async {
@@ -175,7 +257,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Profil', style: TextStyle(fontWeight: FontWeight.w900)),
-      actions: [IconButton(onPressed: _loading || _saving ? null : _editProfile, icon: const Icon(Icons.edit_outlined), tooltip: 'Edit profil')]),
+      actions: [
+        IconButton(onPressed: _loading || _saving ? null : _shareProfile, icon: const Icon(Icons.share_outlined), tooltip: 'Bagikan profil'),
+        IconButton(onPressed: _loading || _saving ? null : _openProfileSettings, icon: const Icon(Icons.settings_outlined), tooltip: 'Pengaturan'),
+      ]),
     body: RefreshIndicator(onRefresh: _loadProfile, child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 30), children: [
       if (_loading || _saving) const LinearProgressIndicator(minHeight: 2),
       if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Profil belum bisa dimuat: $_error', style: const TextStyle(color: Colors.redAccent))),
@@ -188,6 +273,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]),
       const SizedBox(height: 14),
       Text(_name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: MavoColors.midnight)),
+      if ((_profile['username'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('@${_profile['username']}', style: const TextStyle(fontSize: 12, color: MavoColors.muted))),
+      if (_profile['isPrivate'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: Row(children: [Icon(Icons.lock_outline, size: 13), SizedBox(width: 4), Text('Akun privat', style: TextStyle(fontSize: 11))])),
       if (_profile['creatorVerificationStatus'] == 'VERIFIED') const Padding(padding: EdgeInsets.only(top: 4), child: Row(children: [Icon(Icons.verified, size: 16, color: MavoColors.violet), SizedBox(width: 4), Text('Creator Verified', style: TextStyle(fontSize: 11, color: MavoColors.violet, fontWeight: FontWeight.bold))])),
       if (_location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Row(children: [const Icon(Icons.location_on_outlined, size: 14, color: MavoColors.muted), const SizedBox(width: 3), Text(_location, style: const TextStyle(fontSize: 12, color: MavoColors.muted))])),
       if (_bio.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 7), child: Text(_bio, style: const TextStyle(fontSize: 13, height: 1.4))),
