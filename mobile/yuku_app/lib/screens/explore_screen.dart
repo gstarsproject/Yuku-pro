@@ -112,7 +112,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     selectedColor:MavoColors.violetSoft,backgroundColor:Colors.white,
     side:BorderSide(color:_pillar==value?MavoColors.violet.withValues(alpha:.25):const Color(0xFFEAE8F0)),
     labelStyle:TextStyle(color:_pillar==value?MavoColors.violet:MavoColors.muted,fontWeight:FontWeight.w800,fontSize:11),
-    onSelected:(_){setState(()=>_pillar=value);if(_search.text.trim().length>=2)_searchNow();else setState(()=>_error=null);},
+    onSelected:(_){setState(() {_pillar=value;_category='';_error=null;});if(_search.text.trim().length>=2)_searchNow();},
   );
 
   Widget _peopleView() {
