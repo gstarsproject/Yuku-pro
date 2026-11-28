@@ -374,6 +374,30 @@ class MavoApi {
         .toList();
   }
 
+  static Future<Map<String, dynamic>> createBooking({
+    required String serviceId,
+    required DateTime startsAt,
+    required int durationMinutes,
+    required String serviceMode,
+    int attendeeCount = 1,
+    String customerNote = '',
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/v1/bookings'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'serviceId': serviceId,
+        'startsAt': startsAt.toUtc().toIso8601String(),
+        'durationMinutes': durationMinutes,
+        'serviceMode': serviceMode,
+        'attendeeCount': attendeeCount,
+        'customerNote': customerNote.trim(),
+      }),
+    ).timeout(const Duration(seconds: 25));
+    final body = await _decode(response);
+    return Map<String, dynamic>.from(body['data'] as Map);
+  }
+
   static Future<Map<String, dynamic>> bookingAction(String bookingId, String action) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/v1/bookings/$bookingId/action'),
