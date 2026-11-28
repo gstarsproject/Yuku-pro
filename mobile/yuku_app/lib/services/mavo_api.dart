@@ -446,4 +446,18 @@ class MavoApi {
     final body = await _decode(response);
     return Map<String, dynamic>.from(body['data'] as Map);
   }
+
+  static Future<List<Map<String, dynamic>>> notifications() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/notifications'),
+      headers: await _headers()).timeout(const Duration(seconds: 20));
+    final body = await _decode(response);
+    return (body['data'] as List<dynamic>)
+        .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<void> markNotificationsRead() async {
+    final response = await http.post(Uri.parse('$baseUrl/api/v1/notifications'),
+      headers: await _headers(), body: jsonEncode({}));
+    await _decode(response);
+  }
 }
