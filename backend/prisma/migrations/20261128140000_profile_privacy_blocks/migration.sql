@@ -11,3 +11,13 @@ CREATE TABLE IF NOT EXISTS "UserBlock" (
   CONSTRAINT "UserBlock_no_self_block" CHECK ("blockerId" <> "blockedId")
 );
 CREATE INDEX IF NOT EXISTS "UserBlock_blockedId_createdAt_idx" ON "UserBlock" ("blockedId", "createdAt");
+
+CREATE TABLE IF NOT EXISTS "PostTag" (
+  "id" UUID PRIMARY KEY,
+  "postId" UUID NOT NULL REFERENCES "Post"("id") ON DELETE CASCADE,
+  "userId" UUID NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "taggedById" UUID NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "PostTag_postId_userId_key" UNIQUE ("postId", "userId")
+);
+CREATE INDEX IF NOT EXISTS "PostTag_userId_createdAt_idx" ON "PostTag" ("userId", "createdAt");
