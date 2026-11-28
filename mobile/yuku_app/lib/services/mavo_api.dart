@@ -122,8 +122,12 @@ class MavoApi {
     String? city,
     String? province,
     Map<String, dynamic>? avatarMedia,
+    String? username,
+    bool? isPrivate,
   }) async {
     final payload = <String, dynamic>{'displayName': displayName.trim(), 'bio': bio.trim()};
+    if (username != null) payload['username'] = username.trim();
+    if (isPrivate != null) payload['isPrivate'] = isPrivate;
     if (city != null) payload['city'] = city.trim();
     if (province != null) payload['province'] = province.trim();
     if (avatarMedia != null) payload['avatarMedia'] = avatarMedia;
@@ -149,6 +153,28 @@ class MavoApi {
     final body = await _decode(response);
     return (body['data'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> blockedUsers() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/users/blocked'), headers: await _headers());
+    final body = await _decode(response);
+    return (body['data'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<void> blockUser(String userId) async {
+    final response = await http.post(Uri.parse('$baseUrl/api/v1/users/$userId/block'), headers: await _headers(), body: jsonEncode({}));
+    await _decode(response);
+  }
+
+  static Future<void> unblockUser(String userId) async {
+    final response = await http.delete(Uri.parse('$baseUrl/api/v1/users/$userId/block'), headers: await _headers());
+    await _decode(response);
+  }
+
+  static Future<List<Map<String, dynamic>>> storyArchive() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/v1/stories/archive'), headers: await _headers());
+    final body = await _decode(response);
+    return (body['data'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   static Future<Map<String, dynamic>?> creatorVerificationStatus() async {
